@@ -1,6 +1,12 @@
-# Wicked Core Service (scaffold)
+# Wicked Core Service
 
-This is the initial Windows Service host boundary for Wicked VPN. It intentionally does not create routes, install drivers, modify firewall rules, configure DNS, or claim to protect traffic.
+Initial Windows Service host and engine boundary for Wicked VPN.
+
+## Current behavior
+- Runs as a Windows Service named `Wicked Core` when installed by an administrator.
+- Defines typed connection lifecycle contracts and an `IVpnEngine` adapter boundary.
+- Registers a safe unconfigured engine by default. A connect attempt is rejected with `ENGINE_NOT_CONFIGURED`.
+- Does not create routes, install drivers, modify firewall rules, configure DNS, or claim to protect traffic.
 
 ## Build
 Requires the .NET 10 SDK and Windows targeting support.
@@ -10,10 +16,9 @@ dotnet restore
 dotnet build
 ```
 
-## Current behavior
-- Runs as a Windows Service named `Wicked Core` when installed by an administrator.
-- Emits a startup log explicitly stating that no VPN engine is configured.
-- Does not expose an IPC endpoint or perform privileged network changes yet.
-
-## Next implementation gate
-Add an ACL-protected named-pipe contract, then integrate a pinned VpnHood client package behind an engine adapter. Implement fail-closed firewall behavior and automated leak/recovery tests before enabling UI connect controls.
+## Next integration gate
+1. Add an ACL-protected named-pipe IPC protocol with bounded message sizes and strict request validation.
+2. Implement a pinned VpnHood adapter behind `IVpnEngine`; keep secrets in Windows Credential Manager / DPAPI.
+3. Add a persistent Windows Filtering Platform firewall lockdown policy before enabling tunnel traffic.
+4. Test DNS, IPv6, route cleanup, GUI crash, service restart, reboot and network handoff.
+5. Enable the Connect button only after the service reports verified tunnel and firewall state.
