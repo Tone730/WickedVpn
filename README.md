@@ -27,6 +27,12 @@ Users should not need to understand VpnHood, WinTun, WFP, DNS routing or proxy p
 
 WICKED VPN is designed around anonymous account numbers, inspired by Mullvad. Account creation must not require a name, email address, phone number, social login, or advertising identity. The target design excludes activity logs, DNS/browsing history, source-IP-to-account records, advertising trackers, and third-party analytics. Payments may involve separate providers that can receive billing information; those boundaries must be disclosed. This privacy model is a requirement, not a claim that the unfinished product already meets it. Anonymous account creation, backend authentication, payment separation, logging controls, retention automation, and independent review are not implemented yet. See [Privacy and account model](docs/PRIVACY_AND_ACCOUNT_MODEL.md).
 
+## C2 and network threat protection
+
+The security roadmap includes local command-and-control (C2) and malicious-destination detection. The intended design combines signed threat-intelligence feeds, local DNS/domain and IP reputation, explainable connection-behavior signals, and Windows process attribution where reliable. Alerts should show the observed remote domain/IP, port and protocol, ASN/provider, approximate network geolocation, evidence and confidence. That identifies the remote infrastructure a device contacted—not the human attacker or their physical location.
+
+Detection must remain privacy-first: no TLS interception, payload inspection, uploaded DNS/browsing history, or account-linked flow timelines. Threat matching should happen locally; high-confidence blocking must be enforced by the privileged service through validated WFP policy. **This feature is planned, not implemented.** Wicked does not currently scan for or block C2 traffic. See [C2 and network threat detection](docs/THREAT_DETECTION_AND_C2.md).
+
 ## Deliberate engineering simplification
 
 - Start with **one supported VPN engine: VpnHood**. Do not bundle a dozen engines or expose protocol choices until the first engine is reliable.
