@@ -67,7 +67,7 @@ See [C2 and network threat detection](THREAT_DETECTION_AND_C2.md). Detection and
 - [ ] Add aggregate attack telemetry and incident runbooks without retaining browsing or destination history
 - [ ] Run authorized flood, resilience, recovery and privacy validation before launch
 
-See [DDoS resilience and abuse protection](DDOS_PROTECTION.md). No DDoS mitigation is currently deployed; a VPN client cannot prevent attacks that saturate a user's ISP link or guarantee protection for unrelated websites and game servers.
+See [DDoS resilience and abuse protection](DDOS_PROTECTION.md). No DDoS mitigation is currently deployed. A full-tunnel VPN should expose Wicked's egress IP to destinations instead of the subscriber IP, but the access ISP still sees the VPN ingress endpoint and encrypted tunnel metadata. A VPN client cannot prevent attacks that saturate a user's ISP link or guarantee protection for unrelated websites and game servers.
 
 ## 8. Release quality
 - [ ] Automated UI, IPC and service tests
