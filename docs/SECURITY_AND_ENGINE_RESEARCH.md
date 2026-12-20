@@ -67,3 +67,25 @@ References:
 - The VpnHood engine now has a hard fail-closed gate: Connect is rejected until persistent Windows kill-switch enforcement is implemented and verified. This is deliberate; do not remove the gate to make the button work.
 - No WFP kill switch, secure credential vault, installer service provisioning, real server catalog, or live tunnel validation is complete.
 - The current UI must continue to present engine/protection limitations honestly.
+
+
+## DPAPI credential vault implementation (December 2026)
+
+The service now registers `DpapiAccessKeyProvider` for the fixed reference
+`vault:VpnHoodAccessKey`. It stores the encrypted blob at
+`%ProgramData%\\WickedVPN\\Secrets\\vpnhood-access-key.dpapi` using
+Windows DPAPI `LocalMachine` scope and applies protected DACLs granting full
+control only to LocalSystem and the local Administrators group. The provider
+checks encrypted and decrypted size bounds, uses strict UTF-8 decoding, rejects
+control characters, and clears byte buffers after use. Provisioning is exposed
+as an elevated executable mode with hidden console input, not as a command-line
+secret or environment variable. Writes use a temporary file and replacement.
+
+This is an implementation milestone, not a verified security claim. It still
+requires a Windows build and tests for ACL behavior, service account identity,
+reparse-point and replacement races, corrupt/missing files, DPAPI failures,
+rotation, and unauthorized access. The service installer currently creates
+new services with the default LocalSystem identity; any future custom service
+identity must be explicitly granted access through a reviewed provisioning
+policy. The VPN engine's persistent WFP enforcement gate remains hard-coded
+closed, so credential provisioning does not permit a VPN connection.
