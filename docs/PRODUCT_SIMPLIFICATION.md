@@ -17,6 +17,15 @@ Avoid protocol names, proxy jargon, routing tables, raw latency/load numbers and
 ### Advanced mode
 Expose proxy profiles, protocol options, routing, DNS, diagnostics and detailed telemetry only when those capabilities are genuinely implemented. Do not show an option as operational merely because a control can be drawn.
 
+## Privacy-first sign-in
+
+- Use random anonymous account numbers, inspired by Mullvad; do not require names, email addresses, phone numbers, or social logins.
+- Keep account entitlement separate from VPN session infrastructure and payment references.
+- Do not collect or retain browsing history, DNS queries, traffic contents, per-user connection history, or source-IP-to-account mappings.
+- No advertising trackers, session replay, or third-party analytics. Optional diagnostics must be explicit opt-in and scrubbed.
+- Never promise absolute untraceability: active network infrastructure necessarily handles connection metadata. Minimize transient processing, avoid persistent activity records, and disclose unavoidable payment/provider exceptions.
+- Treat this as a launch requirement, not a currently implemented feature. See [Privacy and account model](PRIVACY_AND_ACCOUNT_MODEL.md).
+
 ## Architecture decisions
 
 - **One engine first:** VpnHood/WinTun is the initial Windows tunnel target. Additional engines are deferred until the first tunnel, installer, firewall policy, DNS behavior and recovery paths are proven.
