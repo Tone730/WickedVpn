@@ -28,6 +28,10 @@ Important operational constraints from upstream documentation:
 5. The WinTun adapter configures an interface, addresses, routes, DNS, MTU and metric. Its documentation notes Windows DNS/NRPT behavior and that the adapter has no per-app filter. Wicked must test DNS behavior against real Windows configurations, including NRPT and Group Policy.
 6. Never ship VpnHood's public sample access key as a production server credential. Use an operator-provisioned key.
 
+## Service credential boundary
+
+The VpnHood engine no longer reads `WICKED_VPNHOOD_ACCESS_KEY` from the process environment. It requests the fixed `vault:VpnHoodAccessKey` reference through `IAccessKeyProvider`, keeping credential retrieval inside the privileged service. The currently registered `UnconfiguredAccessKeyProvider` intentionally refuses retrieval. This is a boundary only, not a credential vault: DPAPI encryption, restrictive ProgramData ACL verification, atomic provisioning/rotation, and recovery behavior must be implemented before any key can be used. The persistent kill-switch gate remains closed independently.
+
 ## Windows traffic enforcement
 
 Windows Filtering Platform (WFP) is Microsoft's supported packet/network filtering platform. It exposes filtering layers and a filter engine that can permit or block traffic. It is the right low-level architecture to investigate for a persistent fail-closed policy, rather than relying on a renderer toggle or an ephemeral UI firewall rule.
