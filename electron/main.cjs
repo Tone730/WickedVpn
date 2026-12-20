@@ -5,6 +5,16 @@ const path = require("node:path");
 const PIPE_PATH = "\\\\.\\pipe\\WickedVpn.Control.v1";
 const MAX_FRAME = 16 * 1024;
 const isDev = !app.isPackaged;
+const DEV_ORIGIN = "http://127.0.0.1:5173";
+
+function assertTrustedFrame(event) {
+  const frame = event.senderFrame;
+  if (!frame || frame !== event.sender.mainFrame) throw new Error("UNTRUSTED_IPC_FRAME");
+  const url = frame.url;
+  if (isDev ? url !== DEV_ORIGIN + "/" && !url.startsWith(DEV_ORIGIN + "/") : !url.startsWith("file://")) {
+    throw new Error("UNTRUSTED_IPC_ORIGIN");
+  }
+}
 
 function requestService(message, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
@@ -46,16 +56,23 @@ function validProfileId(value) {
   return typeof value === "string" && /^[a-zA-Z0-9._-]{1,80}$/.test(value);
 }
 
-ipcMain.handle("wicked:status", async () => requestService({ command: "status" }));
-ipcMain.handle("wicked:connect", async (_event, profileId) => {
+ipcMain.handle("wicked:status", async event => {
+  assertTrustedFrame(event);
+  return requestService({ command: "status" });
+});
+ipcMain.handle("wicked:connect", async (event, profileId) => {
+  assertTrustedFrame(event);
   if (!validProfileId(profileId)) throw new Error("INVALID_PROFILE_ID");
   return requestService({
     command: "connect",
     profileId,
     accessKeyReference: "environment:WICKED_VPNHOOD_ACCESS_KEY"
-  });
+  }, 30000);
 });
-ipcMain.handle("wicked:disconnect", async () => requestService({ command: "disconnect" }));
+ipcMain.handle("wicked:disconnect", async event => {
+  assertTrustedFrame(event);
+  return requestService({ command: "disconnect" }, 15000);
+});
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -72,7 +89,16 @@ function createWindow() {
       sandbox: true
     }
   });
-  if (isDev) win.loadURL("http://127.0.0.1:5173");
+
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event, url) => {
+    const trusted = isDev
+      ? url === DEV_ORIGIN || url.startsWith(DEV_ORIGIN + "/")
+      : url.startsWith("file://");
+    if (!trusted) event.preventDefault();
+  });
+
+  if (isDev) win.loadURL(DEV_ORIGIN);
   else win.loadFile(path.join(__dirname, "../dist/index.html"));
 }
 
