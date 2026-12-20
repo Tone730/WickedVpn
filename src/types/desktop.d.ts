@@ -6,7 +6,12 @@ declare global {
       status: () => Promise<{
         success: boolean;
         command: string;
-        status: { phase: number; profileId: string | null; updatedAt: string; safeErrorCode: string | null };
+        status: {
+          phase: "disconnected" | "connecting" | "connected" | "disconnecting" | "faulted";
+          profileId: string | null;
+          updatedAt: string;
+          safeErrorCode: string | null;
+        };
         errorCode: string | null;
       }>;
       connect: (profileId: string) => Promise<unknown>;
