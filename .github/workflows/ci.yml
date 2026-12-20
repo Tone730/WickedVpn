@@ -22,6 +22,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
       - run: dotnet restore service/Wicked.Core/Wicked.Core.csproj
       - run: dotnet build service/Wicked.Core/Wicked.Core.csproj --no-restore
