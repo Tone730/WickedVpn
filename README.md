@@ -73,19 +73,11 @@ Requirements: Node.js 20.19+ or 22.12+, npm.
 
 ## Windows service provisioning prototype
 
-After publishing the service, an elevated PowerShell session can register it:
+The service install/uninstall scripts below are developer packaging scaffolding, not a signed production installer. They do not install or validate WinTun or implement a kill switch.
 
-```powershell
-.\scripts\install-service.ps1 -ServiceExePath "C:\Program Files\Wicked VPN\Wicked.Core.exe"
-```
+**End users must not need PowerShell, an access key, or manual credential provisioning.** The `--provision-access-key` command is an internal development/operator bootstrap only; it is not part of the intended customer setup or onboarding flow. For a production release, Wicked must obtain or mint a device-scoped VpnHood credential through its account/licensing backend during normal app onboarding, then deliver it to the privileged service over the authenticated local IPC boundary and store it in the service-owned vault. The user should only install Wicked, sign in or activate their subscription, and press Connect.
 
-Remove its registration:
-
-```powershell
-.\scripts\uninstall-service.ps1
-```
-
-These scripts are development scaffolding, not a signed production installer. They do not install or validate WinTun or implement a kill switch. To provision the VpnHood credential, open an elevated PowerShell session and run the published service executable with `--provision-access-key`. The prompt hides input; the key is not passed in command-line arguments or environment variables. The command stores it under `%ProgramData%\\WickedVPN\\Secrets` using Windows DPAPI machine protection and a DACL limited to SYSTEM and local Administrators. Provisioning does not enable connections: the persistent kill-switch gate remains closed.
+The production onboarding/backend flow does not exist yet. Until it is implemented, there is no customer-ready way to supply a real VpnHood credential, and the engine remains blocked by the missing persistent kill switch. Do not ask customers to run the provisioning command or share operator access keys.
 
 ## Research references
 
