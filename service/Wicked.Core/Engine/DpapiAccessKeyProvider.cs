@@ -36,8 +36,12 @@ public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
             throw new InvalidOperationException("The Wicked VPN credential store has not been provisioned.");
 
         var directory = Path.GetDirectoryName(_secretPath)!;
+        EnsureNotReparsePoint(directory);
+        EnsureNotReparsePoint(_secretPath);
         EnsureProtectedDirectory(directory);
         EnsureProtectedFile(_secretPath);
+        EnsureNotReparsePoint(directory);
+        EnsureNotReparsePoint(_secretPath);
 
         var encrypted = File.ReadAllBytes(_secretPath);
         if (encrypted.Length is < 1 or > MaximumSecretBytes + 4096)
@@ -83,8 +87,15 @@ public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
         var clear = encoder.GetBytes(accessKey);
 
         var root = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-        var directory = Path.Combine(root, "WickedVPN", "Secrets");
+        var applicationDirectory = Path.Combine(root, "WickedVPN");
+        var directory = Path.Combine(applicationDirectory, "Secrets");
+        EnsureNotReparsePoint(applicationDirectory);
+        Directory.CreateDirectory(applicationDirectory);
+        EnsureNotReparsePoint(applicationDirectory);
+        EnsureProtectedDirectory(applicationDirectory);
+        EnsureNotReparsePoint(directory);
         Directory.CreateDirectory(directory);
+        EnsureNotReparsePoint(directory);
         EnsureProtectedDirectory(directory);
 
         var path = Path.Combine(directory, "vpnhood-access-key.dpapi");
@@ -92,13 +103,17 @@ public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
         byte[]? encrypted = null;
         try
         {
+            EnsureNotReparsePoint(path);
+            EnsureNotReparsePoint(temporary);
             encrypted = ProtectedData.Protect(clear, Entropy, DataProtectionScope.LocalMachine);
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
             {
                 stream.Write(encrypted);
                 stream.Flush(true);
             }
+            EnsureNotReparsePoint(temporary);
             EnsureProtectedFile(temporary);
+            EnsureNotReparsePoint(path);
             File.Move(temporary, path, true);
             EnsureProtectedFile(path);
         }
@@ -108,6 +123,16 @@ public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
             if (encrypted is not null) CryptographicOperations.ZeroMemory(encrypted);
             if (File.Exists(temporary)) File.Delete(temporary);
         }
+    }
+
+    private static void EnsureNotReparsePoint(string path)
+    {
+        if (!File.Exists(path) && !Directory.Exists(path))
+            return;
+
+        var attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("The credential vault refuses to access a reparse-point path.");
     }
 
     private static void EnsureProtectedDirectory(string path)
