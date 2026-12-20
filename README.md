@@ -4,7 +4,7 @@ WICKED VPN is being built around one simple promise: **easy to use by default, p
 
 The first release is Windows desktop first. The normal experience will be one clear connection screen, one-click connect/disconnect, and sensible automatic settings. Advanced networking tools will be available in Advanced mode rather than being forced on every user.
 
-**Development status:** the desktop interface, Electron shell, Windows service foundation, named-pipe bridge and first VpnHood/WinTun adapter exist. This is not yet a production VPN. There are no verified production servers, persistent kill switch, secure credential vault, or confirmed live tunnel. The engine deliberately rejects connections until traffic enforcement is implemented and tested.
+**Development status:** the desktop interface, Electron shell, Windows service foundation, named-pipe bridge and first VpnHood/WinTun adapter exist. This is not yet a production VPN. There are no verified production servers, persistent kill switch, validated credential-vault build, or confirmed live tunnel. The engine deliberately rejects connections until traffic enforcement is implemented and tested.
 
 ## The simpler product
 
@@ -60,14 +60,14 @@ Requirements: Node.js 20.19+ or 22.12+, npm.
 - Wicked Core Windows service for privileged operations.
 - VpnHood/WinTun as the first tunnel implementation.
 - Windows Filtering Platform is the target for persistent fail-closed traffic enforcement.
-- A service-only credential-provider boundary now replaces direct environment-variable access. DPAPI-backed storage and secure provisioning are still pending.
+- A service-only credential-provider boundary now uses a DPAPI-backed machine-protected file with SYSTEM/Administrators ACLs and an elevated hidden-input provisioning mode. This implementation has not yet been compiled or security-tested on Windows.
 
 ## Current limitations
 
 - Location entries in the UI are illustrative sample data, not real VPN servers.
 - Proxy profiles are local metadata only; no proxy traffic is routed.
 - Some preferences are local UI values and do not yet change Windows behavior.
-- Persistent kill switch, DNS/IPv6 leak protection, secure credential storage, signed updates and production installer validation are not complete.
+- Persistent kill switch, DNS/IPv6 leak protection, Windows validation of the credential vault, signed updates and production installer validation are not complete.
 - The current VPN engine is intentionally gated from connecting.
 - No successful Windows build or live tunnel test is claimed.
 
