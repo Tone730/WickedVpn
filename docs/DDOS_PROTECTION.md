@@ -56,6 +56,69 @@ Do not retain raw packet payloads, browsing/DNS history, destination timelines o
 
 User-facing status should distinguish: Normal, Mitigation active, Degraded, Gateway unavailable and Provider incident. Do not reveal sensitive mitigation thresholds or internal infrastructure details that would help an attacker.
 
+## ISP identity shielding and client IP exposure
+
+Wicked must distinguish three different addresses and threat boundaries:
+
+1. **Subscriber/access IP:** the public IP assigned to the user's home/mobile connection. The user's ISP necessarily knows the subscriber and the traffic leaving that access link. A VPN cannot hide the subscriber identity or assigned address from the access ISP that carries the tunnel.
+2. **VPN ingress IP:** the public address of the Wicked gateway the client connects to. The ISP can normally see this address, connection timing, duration, protocol characteristics and traffic volume. Encryption hides the inner destinations and contents when the tunnel and DNS routing are correct; it does not make the tunnel invisible.
+3. **VPN egress IP:** the address remote websites and services normally see for traffic routed through Wicked. They should see this shared VPN egress address, not the user's access IP. Direct traffic, split-tunnel exceptions, DNS leaks, IPv6 leaks, WebRTC exposure, crashes before enforcement, or app-specific bypasses can disclose the user's real address.
+
+### Required client-side privacy and anti-exposure controls
+
+- Route all supported IPv4 and IPv6 internet traffic through the tunnel by default. Explicitly reject unsupported address families rather than silently bypassing the tunnel.
+- Implement the persistent service-owned WFP kill switch before enabling Connect. It must block direct traffic during startup, tunnel negotiation, reconnect, network changes, service failure, sleep/resume and shutdown; permit only narrowly scoped tunnel bootstrap traffic and required local network services.
+- Route DNS through the configured protected resolver inside the tunnel. Prevent fallback to ISP DNS and test Windows NRPT, browser DoH, IPv6 DNS, captive portal behavior and resolver changes. Explain that browser-selected DoH may use a third-party resolver even when it is encrypted.
+- Disable or clearly disclose split tunneling until per-app policy is enforced and leak-tested. A split-tunnel exception intentionally reveals that app's direct network path to the ISP and destination.
+- Test IPv4, IPv6, DNS, WebRTC and route behavior on real Windows 10/11 machines, including adapter removal, sleep/resume, Wi-Fi/Ethernet changes, DHCP renewal, IPv6 transition mechanisms, service crash and reboot.
+- Do not expose the subscriber IP in renderer state, diagnostics, telemetry, support bundles or crash reports. Local diagnostics may show it only after an explicit user action and should redact it by default.
+- Do not retain source-IP-to-account mappings. Gateways may transiently process source addresses to route packets and mitigate abuse; minimize memory lifetime and access, and document upstream provider handling.
+- Never describe the user as anonymous to their ISP. Say accurately: websites should see the VPN egress address; the access ISP can still see the VPN endpoint and connection metadata.
+
+### What an attacker can and cannot learn
+
+A remote website or peer receiving traffic through a correctly enforced full tunnel should see a Wicked egress address, not the subscriber's ISP address. This does not protect a user's identity when they sign into an account, disclose identifying information, use direct network paths, or have previously exposed their IP.
+
+If an attacker already knows the user's home IP, installing a VPN does not erase that knowledge or stop traffic from being sent toward the home access link. The user should contact their ISP about changing a compromised/doxxed dynamic IP or upstream mitigation. Wicked cannot stop a volumetric attack that saturates the ISP access circuit before traffic reaches the VPN tunnel.
+
+Multi-hop routing can separate the entry gateway that sees the subscriber IP from the exit gateway that sees destination traffic, but it adds latency, cost and operational complexity. It does not hide the VPN connection from the ISP, does not itself mitigate DDoS, and is not a substitute for a protected gateway. Treat it as a later opt-in privacy feature, not a launch requirement.
+
+## Origin shielding and gateway topology
+
+The most important infrastructure rule is: **the publicly advertised address must terminate at the mitigation edge, not at an easily discovered origin gateway.**
+
+- Put each public VPN ingress behind a provider that explicitly supports the required transport (UDP and/or TCP), ports, packet sizes and connection rates. HTTP CDN/WAF proxying alone is not a generic proxy for a VPN data plane.
+- Where supported, use a Layer 4 reverse proxy or network-layer scrubbing service with Anycast distribution. Forward only validated/clean traffic over a private network, GRE or IPsec tunnel to private gateway addresses.
+- Keep origin gateway addresses private where possible. Otherwise, replace exposed origin addresses after cutover and enforce provider-edge-only ingress with host and cloud firewalls. Verify that no alternate hostname, stale DNS record, monitoring endpoint, mail record, IPv6 address, or management service reveals a bypass path.
+- Do not publish origin IPs in client configuration, public DNS, error pages, certificate transparency metadata where avoidable, package metadata, status pages, or public monitoring endpoints. Clients should connect to stable protected ingress addresses or names.
+- Separate management, account, billing, update, DNS and VPN data-plane networks. Management access must use private authenticated channels and never share the public VPN listener.
+- Use per-region protected ingress and multiple independent gateway capacity pools. A second provider is useful only if its IP space, upstream routes and mitigation are genuinely independent; multiple VMs at one provider are not provider diversity.
+- Ensure health checks and failover do not route users directly to an unprotected origin. Emergency failover must preserve the same admission and privacy policy.
+- Treat provider source-IP forwarding headers as untrusted unless cryptographically or network-layer authenticated. Do not let arbitrary clients spoof an original source address in a proxy header.
+- Keep a tested origin-rotation procedure. Rotation without closing the old route, DNS, firewall and telemetry leaks is not origin protection.
+
+## Additional DDoS defense layers to evaluate
+
+1. **Provider-edge scrubbing / Anycast:** preferred for volumetric and protocol floods because filtering occurs before traffic consumes the origin access link. Require written coverage for the exact prefixes, protocols, regions, attack classes, mitigation capacity, escalation SLA and false-positive handling.
+2. **Layer 4 reverse proxy:** evaluate TCP/UDP proxying for VPN transport, with state validation, connection limits and origin concealment. Validate protocol compatibility, MTU/fragmentation, source attribution, throughput, latency and failover under load.
+3. **Private origin over tunnel:** use private network connectivity or authenticated IPsec/GRE handoff from the mitigation edge to the origin. GRE provides encapsulation, not encryption; use IPsec or another authenticated encrypted underlay over untrusted networks.
+4. **Multi-provider / multi-region ingress:** diversify transit and mitigation providers, advertise only protected addresses, and use health-based steering. Do not assume DNS failover helps when an attack is saturating a shared upstream path or when the origin IP is already known.
+5. **Stateless admission:** for UDP-based transports, avoid allocating expensive per-client state before address validation or a valid cryptographic handshake. Enforce packet-size, handshake, retransmission and per-source/resource budgets without breaking legitimate NAT users.
+6. **Protocol-aware filtering:** discard malformed, impossible or unexpected packets at the edge; use TCP SYN proxy/cookies where the provider supports them; rate-limit expensive control-plane operations separately from established data-plane sessions.
+7. **Capacity isolation and graceful degradation:** reserve headroom, bound queues and worker pools, apply circuit breakers, shed unauthenticated work first, and keep account/control-plane services isolated from VPN packet processing.
+8. **DNS resilience:** use redundant authoritative DNS and protected resolvers; avoid publishing origin records. DNS failover is not a replacement for network-layer scrubbing and cannot conceal an already known origin IP.
+9. **Operational response:** maintain provider escalation contacts, runbooks, attack-state dashboards, protected emergency access and post-incident review. Alert on pps/bps, protocol mix, handshake failures, session establishment, drops, CPU, memory, queue depth, packet loss and region health.
+10. **Independent validation:** conduct provider-approved, authorized load and failover exercises. Measure clean-traffic preservation and recovery, not just the volume of dropped packets.
+
+### Provider evaluation shortlist (not a selection or deployment)
+
+- **Cloudflare Spectrum / Magic Transit:** Spectrum is relevant to TCP/UDP Layer 4 proxying and origin concealment; Magic Transit is relevant to protecting routed IP prefixes using Anycast and tunnel handoff. Verify the required plan and product entitlement: current Spectrum documentation lists UDP/TCP IP-origin support as Enterprise-only, with limited Worker-origin options on some lower plans. A standard HTTP proxy is not sufficient for a VPN gateway.
+- **AWS Shield / Shield Advanced:** relevant when gateways and front doors use supported AWS resources. Map every required resource type and IP family before choosing it; Shield Advanced protects only explicitly supported/associated resources, and current AWS documentation lists IPv4 support for the protected resource list. It is not a blanket shield for arbitrary infrastructure.
+- **OVHcloud Anti-DDoS / VAC:** relevant for dedicated or hosted gateway capacity where the exact product includes automatic scrubbing. OVHcloud documents UDP/TCP and other protocol mitigations and specifically provides traffic profiles for network-intensive services such as VPNs. Confirm region, capacity, profile compatibility, route behavior and support response in a proof-of-concept.
+- **Other carrier or specialist scrubbing providers:** evaluate only with a written network diagram, protected-prefix ownership/announcement method, UDP/TCP coverage, clean-traffic handoff, 24/7 escalation, capacity evidence, pricing under attack and independent test results.
+
+No provider is selected, contracted or deployed for Wicked at this stage. Provider marketing claims are not a substitute for testing the exact VPN protocol and deployment.
+
 ## Validation and release gates
 
 - Obtain written upstream DDoS mitigation coverage and verify the actual protected prefixes/endpoints.
