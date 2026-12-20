@@ -16,12 +16,19 @@ const locations = [
  {country:"Singapore",city:"Singapore",code:"SG",region:"Asia Pacific",latency:192,load:29}
 ];
 export default function App(){
- const [page,setPage]=useState<Page>("Overview"),[advanced,setAdvanced]=useState(false);\n const [engineLabel,setEngineLabel]=useState("DESKTOP HOST · SERVICE UNKNOWN");
+ const [page,setPage]=useState<Page>("Overview"),[advanced,setAdvanced]=useState(false);
+ const [engineLabel,setEngineLabel]=useState("DESKTOP HOST · SERVICE UNKNOWN");
  const [query,setQuery]=useState(""),[region,setRegion]=useState("All regions"),[selected,setSelected]=useState(""),[proxyType,setProxyType]=useState("SOCKS5");
  const [profiles,setProfiles]=useState<ProxyProfile[]>([]),[proxyName,setProxyName]=useState(""),[proxyHost,setProxyHost]=useState(""),[proxyPort,setProxyPort]=useState("1080");
  const [settings,setSettings]=useState(()=>{try{return {...{launch:false,reconnect:true,notifications:true,telemetry:false,theme:"Dark"},...JSON.parse(localStorage.getItem("wicked.preferences")||"{}")}}catch{return {launch:false,reconnect:true,notifications:true,telemetry:false,theme:"Dark"}}});
  const [showAdvanced,setShowAdvanced]=useState(false);
- useEffect(()=>{localStorage.setItem("wicked.proxyProfiles",JSON.stringify(profiles));},[profiles]);\n useEffect(()=>{\n  if(!window.wickedDesktop)return;\n  let active=true;\n  const refresh=async()=>{try{const result=await window.wickedDesktop!.status();if(!active)return;const phase=result.status?.phase;setEngineLabel(phase===2?"ENGINE CONNECTED":phase===1?"ENGINE CONNECTING":phase===3?"ENGINE DISCONNECTING":phase===4?"ENGINE ERROR":"ENGINE DISCONNECTED");}catch{if(active)setEngineLabel("SERVICE UNAVAILABLE");}};\n  void refresh();const timer=window.setInterval(refresh,4000);return()=>{active=false;window.clearInterval(timer);};\n },[]);
+ useEffect(()=>{localStorage.setItem("wicked.proxyProfiles",JSON.stringify(profiles));},[profiles]);
+ useEffect(()=>{
+  if(!window.wickedDesktop)return;
+  let active=true;
+  const refresh=async()=>{try{const result=await window.wickedDesktop!.status();if(!active)return;const phase=result.status?.phase;setEngineLabel(phase===2?"ENGINE CONNECTED":phase===1?"ENGINE CONNECTING":phase===3?"ENGINE DISCONNECTING":phase===4?"ENGINE ERROR":"ENGINE DISCONNECTED");}catch{if(active)setEngineLabel("SERVICE UNAVAILABLE");}};
+  void refresh();const timer=window.setInterval(refresh,4000);return()=>{active=false;window.clearInterval(timer);};
+ },[]);
  useEffect(()=>{localStorage.setItem("wicked.preferences",JSON.stringify(settings));},[settings]);
  const filtered=useMemo(()=>locations.filter(x=>(region==="All regions"||x.region===region)&&(`${x.country} ${x.city} ${x.code}`.toLowerCase().includes(query.toLowerCase()))),[query,region]);
  const addProxy=()=>{if(!proxyName.trim()||!proxyHost.trim()||!/^\d{1,5}$/.test(proxyPort)||Number(proxyPort)>65535)return;setProfiles(p=>[...p,{id:Date.now(),name:proxyName.trim(),type:proxyType,host:proxyHost.trim(),port:proxyPort,enabled:true}]);setProxyName("");setProxyHost("");setProxyPort("1080");};
