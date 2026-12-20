@@ -3,6 +3,7 @@ import { Activity, ArrowDownToLine, ArrowUpFromLine, ChevronDown, CircleHelp, Cl
 
 type Page = "Overview" | "Locations" | "Proxy manager" | "Security" | "Settings";
 type ProxyProfile = { id:number; name:string; type:string; host:string; port:string; enabled:boolean };
+type AppSettings = { launch:boolean; reconnect:boolean; notifications:boolean; telemetry:boolean; theme:string };
 const navItems:[Page, typeof LayoutDashboard][] = [["Overview",LayoutDashboard],["Locations",Globe2],["Proxy manager",Network],["Security",Shield],["Settings",Settings2]];
 const locations = [
  {country:"United States",city:"New York",code:"US",region:"Americas",latency:24,load:32},
@@ -20,13 +21,13 @@ export default function App(){
  const [engineLabel,setEngineLabel]=useState("DESKTOP HOST · SERVICE UNKNOWN");
  const [query,setQuery]=useState(""),[region,setRegion]=useState("All regions"),[selected,setSelected]=useState(""),[proxyType,setProxyType]=useState("SOCKS5");
  const [profiles,setProfiles]=useState<ProxyProfile[]>([]),[proxyName,setProxyName]=useState(""),[proxyHost,setProxyHost]=useState(""),[proxyPort,setProxyPort]=useState("1080");
- const [settings,setSettings]=useState(()=>{try{return {...{launch:false,reconnect:true,notifications:true,telemetry:false,theme:"Dark"},...JSON.parse(localStorage.getItem("wicked.preferences")||"{}")}}catch{return {launch:false,reconnect:true,notifications:true,telemetry:false,theme:"Dark"}}});
+ const [settings,setSettings]=useState<AppSettings>(()=>{try{return {...{launch:false,reconnect:true,notifications:true,telemetry:false,theme:"Dark"},...JSON.parse(localStorage.getItem("wicked.preferences")||"{}")}}catch{return {launch:false,reconnect:true,notifications:true,telemetry:false,theme:"Dark"}}});
  const [showAdvanced,setShowAdvanced]=useState(false);
  useEffect(()=>{localStorage.setItem("wicked.proxyProfiles",JSON.stringify(profiles));},[profiles]);
  useEffect(()=>{
   if(!window.wickedDesktop)return;
   let active=true;
-  const refresh=async()=>{try{const result=await window.wickedDesktop!.status();if(!active)return;const phase=result.status?.phase;setEngineLabel(phase==="connected"||phase===2?"ENGINE CONNECTED":phase==="connecting"||phase===1?"ENGINE CONNECTING":phase==="disconnecting"||phase===3?"ENGINE DISCONNECTING":phase==="faulted"||phase===4?"ENGINE ERROR":"ENGINE DISCONNECTED");}catch{if(active)setEngineLabel("SERVICE UNAVAILABLE");}};
+  const refresh=async()=>{try{const result=await window.wickedDesktop!.status();if(!active)return;const phase=result.status?.phase;setEngineLabel(phase==="connected"?"ENGINE CONNECTED":phase==="connecting"?"ENGINE CONNECTING":phase==="disconnecting"?"ENGINE DISCONNECTING":phase==="faulted"?"ENGINE ERROR":"ENGINE DISCONNECTED");}catch{if(active)setEngineLabel("SERVICE UNAVAILABLE");}};
   void refresh();const timer=window.setInterval(refresh,4000);return()=>{active=false;window.clearInterval(timer);};
  },[]);
  useEffect(()=>{localStorage.setItem("wicked.preferences",JSON.stringify(settings));},[settings]);
