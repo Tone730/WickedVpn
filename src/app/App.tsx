@@ -26,7 +26,7 @@ export default function App(){
  useEffect(()=>{
   if(!window.wickedDesktop)return;
   let active=true;
-  const refresh=async()=>{try{const result=await window.wickedDesktop!.status();if(!active)return;const phase=result.status?.phase;setEngineLabel(phase===2?"ENGINE CONNECTED":phase===1?"ENGINE CONNECTING":phase===3?"ENGINE DISCONNECTING":phase===4?"ENGINE ERROR":"ENGINE DISCONNECTED");}catch{if(active)setEngineLabel("SERVICE UNAVAILABLE");}};
+  const refresh=async()=>{try{const result=await window.wickedDesktop!.status();if(!active)return;const phase=result.status?.phase;setEngineLabel(phase==="connected"||phase===2?"ENGINE CONNECTED":phase==="connecting"||phase===1?"ENGINE CONNECTING":phase==="disconnecting"||phase===3?"ENGINE DISCONNECTING":phase==="faulted"||phase===4?"ENGINE ERROR":"ENGINE DISCONNECTED");}catch{if(active)setEngineLabel("SERVICE UNAVAILABLE");}};
   void refresh();const timer=window.setInterval(refresh,4000);return()=>{active=false;window.clearInterval(timer);};
  },[]);
  useEffect(()=>{localStorage.setItem("wicked.preferences",JSON.stringify(settings));},[settings]);
