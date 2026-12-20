@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Activity, ArrowDownToLine, ArrowUpFromLine, ChevronDown, CircleHelp, Clock3, Command, Globe2, LayoutDashboard, LockKeyhole, MapPin, Network, Power, Search, Settings2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Wifi, Zap, Plus, Trash2, ExternalLink, Gauge, Server, RefreshCw, Eye, EyeOff, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Activity, ArrowDownToLine, ArrowUpFromLine, ChevronDown, CircleHelp, Clock3, Command, Globe2, LayoutDashboard, LockKeyhole, MapPin, Network, Power, Search, Settings2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Wifi, Zap, Plus, Trash2, Gauge, RefreshCw, Eye, AlertTriangle } from "lucide-react";
 
 type Page = "Overview" | "Locations" | "Proxy manager" | "Security" | "Settings";
 type ProxyProfile = { id:number; name:string; type:string; host:string; port:string; enabled:boolean };
