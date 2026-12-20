@@ -4,7 +4,7 @@ using Wicked.Core.Engine;
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddWindowsService(options => options.ServiceName = "Wicked Core");
-builder.Services.AddSingleton<IVpnEngine, UnconfiguredVpnEngine>();
+builder.Services.AddSingleton<IVpnEngine, VpnHoodEngine>();
 builder.Services.AddHostedService<WickedCoreWorker>();
 await builder.Build().RunAsync();
 
