@@ -25,7 +25,7 @@ if (args.Length == 1 && string.Equals(args[0], "--provision-access-key", StringC
             if (key.Key == ConsoleKey.Enter) break;
             if (key.Key == ConsoleKey.Backspace)
             {
-                if (count > 0) characters[--count] = '\\0';
+                if (count > 0) characters[--count] = '\0';
                 continue;
             }
             if (!char.IsControl(key.KeyChar))
