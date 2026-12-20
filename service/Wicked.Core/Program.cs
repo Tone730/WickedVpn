@@ -34,7 +34,7 @@ if (args.Length == 1 && string.Equals(args[0], "--provision-access-key", StringC
     }
     finally
     {
-        Array.Clear(characters.ToArray());
+        characters.Clear();
         accessKey = string.Empty;
     }
     return;
