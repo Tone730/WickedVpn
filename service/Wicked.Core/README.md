@@ -16,6 +16,8 @@ The service must run with the elevated permissions required by the WinTun adapte
 
 ## Current implementation
 - Typed connection lifecycle contracts and `IVpnEngine` boundary.
+- Named-pipe IPC endpoint `WickedVpn.Control.v1`, protected by a Windows DACL restricted to the SID configured in `WICKED_ALLOWED_CLIENT_SID`.
+- Length-prefixed JSON protocol for status, connect and disconnect; 16 KiB request cap.
 - VpnHood adapter using `VpnHoodClient`, `WinTunVpnAdapter`, and the documented Windows client flow.
 - Stable per-install client ID.
 - Access key is read from a service environment variable; no sample access key is embedded.
@@ -33,7 +35,7 @@ dotnet restore service/Wicked.Core/Wicked.Core.csproj
 dotnet build service/Wicked.Core/Wicked.Core.csproj --no-restore
 ```
 
-## Required verification
+## IPC setup\nSet `WICKED_ALLOWED_CLIENT_SID` to the intended interactive Windows user's SID before starting the service. The service intentionally fails to start the IPC endpoint without this explicit identity. See [`docs/IPC_PROTOCOL.md`](../../docs/IPC_PROTOCOL.md) for the frame format and security boundary.\n\n## Required verification
 - Verify WinTun driver deployment and elevation on a clean Windows 10/11 VM.
 - Use an operator-owned VpnHood server and test access key.
 - Verify routes, DNS, IPv6, MTU and disconnect cleanup.
