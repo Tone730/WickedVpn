@@ -57,7 +57,19 @@ See [Privacy and account model](PRIVACY_AND_ACCOUNT_MODEL.md) and [Privacy verif
 
 See [C2 and network threat detection](THREAT_DETECTION_AND_C2.md). Detection and blocking are not implemented yet; no protection badge until release gates pass.
 
-## 7. Release quality
+## 7. DDoS resilience and abuse protection
+- [ ] Contract and verify upstream DDoS scrubbing coverage for VPN gateway public endpoints
+- [ ] Isolate VPN data plane from account, control-plane, update and management services
+- [ ] Add edge/API rate limits, request budgets, bounded concurrency and circuit breakers
+- [ ] Harden UDP/QUIC admission and TCP connection handling against resource-exhaustion floods
+- [ ] Add gateway/region health steering, controlled drain and provider failover
+- [ ] Implement service-owned deny-by-default inbound WFP policy for client-side unsolicited traffic
+- [ ] Add aggregate attack telemetry and incident runbooks without retaining browsing or destination history
+- [ ] Run authorized flood, resilience, recovery and privacy validation before launch
+
+See [DDoS resilience and abuse protection](DDOS_PROTECTION.md). No DDoS mitigation is currently deployed; a VPN client cannot prevent attacks that saturate a user's ISP link or guarantee protection for unrelated websites and game servers.
+
+## 8. Release quality
 - [ ] Automated UI, IPC and service tests
 - [ ] Windows 10/11 compatibility matrix
 - [ ] Signed installer and signed update pipeline
