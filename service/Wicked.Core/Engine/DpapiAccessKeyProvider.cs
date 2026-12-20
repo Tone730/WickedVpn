@@ -131,6 +131,6 @@ public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
         security.AddAccessRule(new FileSystemAccessRule(
             new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
             FileSystemRights.FullControl, AccessControlType.Allow));
-        File.SetAccessControl(path, security);
+        new FileInfo(path).SetAccessControl(security);
     }
 }
