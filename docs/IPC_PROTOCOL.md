@@ -3,19 +3,23 @@
 The Windows service exposes a local named pipe named `WickedVpn.Control.v1`.
 
 ## Security boundary
+
 - The pipe is created with an explicit protected Windows DACL.
 - Only the SID in `WICKED_ALLOWED_CLIENT_SID` and LocalSystem receive access.
 - The service refuses to start the IPC endpoint when the SID is absent or invalid.
-- The installer must set this variable to the intended interactive Windows user's SID. Do not set it to Everyone, Authenticated Users, or a broad group.
+- The SID must identify the intended interactive Windows user. Do not set it to Everyone, Authenticated Users, or a broad group.
 - The service should run as LocalSystem or another dedicated service identity with only the privileges required by WinTun.
 - This is local machine IPC, not a network listener.
+- The Electron main process validates that calls originate from the trusted main frame and local application origin. The renderer does not receive a general-purpose pipe API.
 
 ## Wire format
+
 Each request and response is one message:
+
 1. Four-byte signed 32-bit little-endian payload length.
 2. UTF-8 JSON payload, maximum 16 KiB.
 
-JSON uses web defaults (camelCase property names).
+JSON uses web defaults (camelCase property names). The service applies a 30-second request deadline; connect/disconnect calls may be cancelled when the deadline expires.
 
 Request examples:
 
@@ -38,8 +42,8 @@ Response shape:
   "success": true,
   "command": "status",
   "status": {
-    "phase": "Connected",
-    "profileId": "profile-001",
+    "phase": "Disconnected",
+    "profileId": null,
     "updatedAt": "2026-12-20T20:00:00Z",
     "safeErrorCode": null
   },
@@ -49,12 +53,16 @@ Response shape:
 
 Supported commands: `status`, `connect`, `disconnect`.
 
-## Client integration status
-The service endpoint and protocol are implemented. The current Vite UI runs in a browser context and cannot directly open Windows named pipes. A Windows desktop host/bridge (Tauri or Electron with a narrow native IPC module) is still required before the UI can use this endpoint. Do not expose a general-purpose pipe proxy to renderer JavaScript; validate commands and schemas in the privileged host.
+## Desktop client
 
-## Next hardening gates
-- Installer provisions the intended user SID and service environment securely.
-- Add request timeouts, cancellation and per-client rate limiting.
-- Add integration tests for ACL denial and malformed/oversized frames.
-- Add authenticated desktop-host bridge and renderer-origin restrictions.
-- Add a persistent firewall kill switch before exposing Connect in the UI.
+Electron main process connects to the pipe. Preload exposes only three fixed methods: status, connect(profileId), and disconnect. Profile IDs are restricted to 1–80 ASCII letters, digits, dots, underscores or hyphens. The renderer cannot select a pipe name, send arbitrary JSON, or provide an access key.
+
+## Provisioning
+
+The prototype provisioning script `scripts/install-service.ps1` configures the allowed client SID and Windows service registration. It does not install a driver, configure a VPN credential, or start the service. See [Windows desktop host](WINDOWS_DESKTOP.md).
+
+## Current hardening status
+
+- Implemented: explicit SID DACL, bounded length-prefixed JSON, per-request timeout, restricted Electron preload API, sender-frame/origin checks.
+- Not yet implemented: per-client rate limiting, integration tests for ACL denial and malformed frames, secure credential vault, signed production installer, and persistent firewall kill switch.
+- The VPN engine rejects connection attempts until persistent Windows traffic enforcement is implemented and verified.
