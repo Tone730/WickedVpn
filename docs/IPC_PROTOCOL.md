@@ -19,7 +19,7 @@ Each request and response is one message:
 1. Four-byte signed 32-bit little-endian payload length.
 2. UTF-8 JSON payload, maximum 16 KiB.
 
-JSON uses web defaults (camelCase property names). The service applies a 30-second request deadline; connect/disconnect calls may be cancelled when the deadline expires.
+JSON uses web defaults (camelCase property names). Connection phase enum values are serialized as camelCase strings (for example, `disconnected`, `connecting`, `connected`, `disconnecting`, and `faulted`). The service applies a 30-second request deadline; connect/disconnect calls may be cancelled when the deadline expires.
 
 Request examples:
 
@@ -42,7 +42,7 @@ Response shape:
   "success": true,
   "command": "status",
   "status": {
-    "phase": "Disconnected",
+    "phase": "disconnected",
     "profileId": null,
     "updatedAt": "2026-12-20T20:00:00Z",
     "safeErrorCode": null
