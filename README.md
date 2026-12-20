@@ -2,7 +2,7 @@
 
 A privacy-first Windows desktop VPN and networking client, built around a polished React interface and a separately enforced system service.
 
-**Current status:** active early development. The repository now contains a multi-page desktop UI, local proxy-profile organizer, illustrative server directory, preferences, brand assets and a documented engine integration path. It does **not** yet establish a VPN tunnel, enforce a kill switch, or provide production network privacy.
+**Current status:** active early development. The repository now contains a multi-page desktop UI, local proxy-profile organizer, illustrative server directory, preferences, brand assets, a Windows Service host and a first VpnHood/WinTun engine adapter. It does **not** yet establish a VPN tunnel, enforce a kill switch, or provide production network privacy.
 
 ## Run the UI
 
@@ -24,12 +24,12 @@ npm run build
 
 ## Architecture direction
 - Renderer: React + TypeScript; never treats UI state as proof of network protection.
-- Windows service: privileged connection, firewall, DNS and tunnel enforcement; must survive renderer crashes.
+- Windows service: privileged connection and tunnel host. The first VpnHood/WinTun adapter is present; persistent firewall lockdown and DNS enforcement are not implemented yet.
 - Engine adapter: initial feasibility target is VpnHood on Windows, with WireGuard and sing-box evaluated as separate adapters.
 - IPC: narrow, authenticated local interface with typed requests, service-side validation and explicit state events.
 - Secrets: Windows Credential Manager / DPAPI-backed storage; never log access keys or proxy credentials.
 
-## Engineering rules
+## Current engine integration\n- VpnHood Core Client and WinTun adapter are pinned together at 9.1.905 and target .NET 11.\n- The service reads an operator-provisioned access key from `WICKED_VPNHOOD_ACCESS_KEY`; no test access key is embedded.\n- The UI is not yet connected to the service, so Connect remains disabled.\n- Tunnel integration is not a substitute for a persistent kill switch or DNS/IPv6 leak testing.\n\n## Engineering rules
 1. Do not show “protected” unless the service confirms an active tunnel and enforcement.
 2. Kill-switch policy must survive GUI crashes, service restarts and reboot.
 3. Never silently downgrade transport security.
