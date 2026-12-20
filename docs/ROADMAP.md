@@ -1,44 +1,43 @@
-# Wicked VPN roadmap
+# WICKED VPN roadmap
 
-## Milestone 0 — Desktop foundation
-- [x] React + TypeScript UI shell
-- [x] Visual system and navigation surfaces
-- [x] Security and engine boundary documentation
-- [ ] Automated lint, test and build workflows
-- [ ] Packaging and signed release pipeline
+Product rule: **Simple by default. Advanced when requested.** Ship fewer features, but make every shipped feature reliable and understandable.
 
-## Milestone 1 — Service and state contract
-- [ ] Validate Windows desktop packaging approach
-- [ ] Define authenticated local IPC protocol
-- [ ] Implement service lifecycle and health reporting
-- [ ] Add typed connection-state events
-- [ ] Add secure credential storage
+## 1. Friendly first connection
+- [x] Desktop shell and visual foundation
+- [x] Simple / Advanced mode entry point
+- [ ] Replace sample directory with a real, provisioned server catalog
+- [ ] Automatic server selection based on measured health and latency
+- [ ] One-click connect / disconnect with clear service-backed status
+- [ ] First-run setup and plain-language diagnostics
 
-## Milestone 2 — First real tunnel
-- [ ] Select first engine after licensing and feasibility review
-- [ ] Implement connect/disconnect and deterministic cleanup
-- [ ] Add gateway configuration and signed profile format
-- [ ] Verify DNS, IPv4, IPv6 and route behavior
-- [ ] Add reconnect and network-change tests
+## 2. Reliable Windows core
+- [x] Windows service host and local named-pipe bridge
+- [x] First VpnHood / WinTun adapter scaffold
+- [ ] Verify and compile the adapter against pinned package versions
+- [ ] Service lifecycle, cancellation and cleanup tests
+- [ ] Secure access-key storage using Windows-protected credentials
+- [ ] Installer provisions service, driver and permissions safely
 
-## Milestone 3 — Security enforcement
-- [ ] Service-owned kill switch using Windows networking controls
-- [ ] Verify fail-closed behavior across crash, reboot and sleep/wake
-- [ ] Add DNS policy and leak diagnostics
-- [ ] Display evidence-backed security state
+## 3. Real protection
+- [ ] Service-owned persistent Windows Filtering Platform kill switch
+- [ ] Fail-closed policy survives UI exit, service crash and reboot
+- [ ] DNS and IPv6 leak prevention
+- [ ] Network-change recovery and safe reconnect
+- [ ] Evidence-backed protection status and diagnostics
 
-## Milestone 4 — Power-user networking
-- [ ] Server browser, favorites and latency health
-- [ ] Proxy profile manager and import validation
-- [ ] Per-app and destination routing
-- [ ] Protocol selection and safe fallback policy
-- [ ] Performance and diagnostics center
+## 4. Advanced mode
+- [ ] Proxy runtime and secure profile import
+- [ ] Split tunneling and routing controls
+- [ ] DNS resolver controls and diagnostics
+- [ ] Performance metrics and connection logs with privacy controls
+- [ ] Additional engines only after clear user need, licensing review and automated tests
 
-## Milestone 5 — Private network
-- [ ] Device identity and enrollment
-- [ ] Private gateways and device-to-device connectivity
-- [ ] Policy-based access and audit events
-- [ ] Optional self-hosted control plane
+## 5. Release quality
+- [ ] Automated UI, IPC and service tests
+- [ ] Windows 10/11 compatibility matrix
+- [ ] Signed installer and signed update pipeline
+- [ ] Accessibility, keyboard navigation and responsive layouts
+- [ ] Independent security and leak testing
 
 ## Release gate
-No release may claim VPN protection, active kill switch or DNS leak protection until implemented, independently testable and verified on supported Windows versions.
+Never claim a VPN connection, kill switch, DNS protection or privacy protection unless the privileged service confirms the state and the behavior has passed repeatable Windows tests.
