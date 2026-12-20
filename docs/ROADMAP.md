@@ -32,7 +32,19 @@ Product rule: **Simple by default. Advanced when requested.** Ship fewer feature
 - [ ] Performance metrics and connection logs with privacy controls
 - [ ] Additional engines only after clear user need, licensing review and automated tests
 
-## 5. Release quality
+## 5. Privacy-first accounts and no-activity-logs
+- [ ] Anonymous random account-number creation with no required personal details
+- [ ] Separate authentication secret and user-held recovery code
+- [ ] Device-scoped revocable credentials and secure local IPC provisioning
+- [ ] Separate account entitlement, payment references, and VPN session infrastructure
+- [ ] No retained browsing, DNS, destination, source-IP/account correlation, or per-user connection history
+- [ ] Privacy-safe logs, aggregate metrics, scrubbed opt-in diagnostics, and tested retention/deletion
+- [ ] No advertising trackers, session replay, or third-party behavioral analytics
+- [ ] Publish accurate privacy policy, subprocessors, retention periods, and independent audit findings
+
+See [Privacy and account model](PRIVACY_AND_ACCOUNT_MODEL.md) and [Privacy verification gates](PRIVACY_VERIFICATION_GATES.md).
+
+## 6. Release quality
 - [ ] Automated UI, IPC and service tests
 - [ ] Windows 10/11 compatibility matrix
 - [ ] Signed installer and signed update pipeline
