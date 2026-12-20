@@ -85,7 +85,7 @@ Remove its registration:
 .\scripts\uninstall-service.ps1
 ```
 
-These scripts are development scaffolding, not a signed production installer. They do not configure a VPN credential, install or validate WinTun, or implement a kill switch.
+These scripts are development scaffolding, not a signed production installer. They do not install or validate WinTun or implement a kill switch. To provision the VpnHood credential, open an elevated PowerShell session and run the published service executable with `--provision-access-key`. The prompt hides input; the key is not passed in command-line arguments or environment variables. The command stores it under `%ProgramData%\\WickedVPN\\Secrets` using Windows DPAPI machine protection and a DACL limited to SYSTEM and local Administrators. Provisioning does not enable connections: the persistent kill-switch gate remains closed.
 
 ## Research references
 
