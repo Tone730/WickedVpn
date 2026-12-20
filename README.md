@@ -4,7 +4,7 @@ A privacy-first Windows desktop VPN and networking client, built around a polish
 
 **Current status:** active early development. The repository now contains a multi-page desktop UI, local proxy-profile organizer, illustrative server directory, preferences, brand assets, a Windows Service host and a first VpnHood/WinTun engine adapter. It does **not** yet establish a VPN tunnel, enforce a kill switch, or provide production network privacy.
 
-## Run the UI
+## Run the UI\n\nWindows desktop shell (Electron):\n\n```powershell\nnpm install\nnpm run desktop:dev\n```\n\nBuild the Windows installer on Windows with `npm run desktop:dist`. See [Windows desktop host](docs/WINDOWS_DESKTOP.md) for the service bridge boundary and current limitations.\n\n
 
 Requirements: Node.js 20.19+ or 22.12+, npm.
 
