@@ -1,0 +1,16 @@
+export {};
+
+declare global {
+  interface Window {
+    wickedDesktop?: {
+      status: () => Promise<{
+        success: boolean;
+        command: string;
+        status: { phase: number; profileId: string | null; updatedAt: string; safeErrorCode: string | null };
+        errorCode: string | null;
+      }>;
+      connect: (profileId: string) => Promise<unknown>;
+      disconnect: () => Promise<unknown>;
+    };
+  }
+}
