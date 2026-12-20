@@ -21,6 +21,8 @@ Product rule: **Simple by default. Advanced when requested.** Ship fewer feature
 - [ ] Installer provisions service, driver and permissions safely
 
 ## 3. Real protection
+
+Implementation contract: [Windows WFP kill switch](WINDOWS_WFP_KILL_SWITCH.md). The contract is documented; native WFP enforcement remains unimplemented and the connection gate must stay closed.
 - [ ] Service-owned persistent Windows Filtering Platform kill switch
 - [ ] Fail-closed policy survives UI exit, service crash and reboot
 - [ ] DNS and IPv6 leak prevention
