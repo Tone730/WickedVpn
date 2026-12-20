@@ -15,7 +15,9 @@ Product rule: **Simple by default. Advanced when requested.** Ship fewer feature
 - [x] First VpnHood / WinTun adapter scaffold
 - [ ] Verify and compile the adapter against pinned package versions
 - [ ] Service lifecycle, cancellation and cleanup tests
-- [ ] Secure access-key storage using Windows-protected credentials
+- [x] DPAPI-backed machine credential-vault prototype (implementation only; Windows validation pending)
+- [ ] Harden and validate vault ACLs, atomic writes, reparse-point defenses and supported Windows behavior
+- [ ] Implement production device-credential rotation and authenticated IPC provisioning
 - [ ] Installer provisions service, driver and permissions safely
 
 ## 3. Real protection
@@ -29,7 +31,7 @@ Product rule: **Simple by default. Advanced when requested.** Ship fewer feature
 - [ ] Proxy runtime and secure profile import
 - [ ] Split tunneling and routing controls
 - [ ] DNS resolver controls and diagnostics
-- [ ] Performance metrics and connection logs with privacy controls
+- [ ] Local, non-identifying diagnostics and aggregate performance metrics only; never retain user activity, destination history or per-user connection timelines
 - [ ] Additional engines only after clear user need, licensing review and automated tests
 
 ## 5. Privacy-first accounts and no-activity-logs
