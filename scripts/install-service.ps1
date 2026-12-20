@@ -35,9 +35,9 @@ if ($PSCmdlet.ShouldProcess($serviceName, "Install or update Windows service")) 
 
     $existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
     if ($existing) {
-        if ($existing.Status -ne [ServiceProcess.ServiceControllerStatus]::Stopped) {
+        if ($existing.Status -ne [System.ServiceProcess.ServiceControllerStatus]::Stopped) {
             Stop-Service -Name $serviceName -Force
-            $existing.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(30))
+            $existing.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(30))
         }
         & sc.exe config $serviceName "binPath= $binaryPath" "start= auto" "DisplayName= $displayName" | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "sc.exe config failed with exit code $LASTEXITCODE." }
