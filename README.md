@@ -39,6 +39,12 @@ Wicked's roadmap includes layered DDoS resilience for its own VPN gateways and p
 
 This does **not** mean a VPN can prevent attacks against every website or game server, or stop an attack that saturates a user's ISP link. No DDoS mitigation is currently deployed. Actual protection depends on contracted upstream capacity and tested infrastructure. See [DDoS resilience and abuse protection](docs/DDOS_PROTECTION.md).
 
+## ISP IP exposure and gateway shielding
+
+With a correctly enforced full-tunnel connection, websites and remote peers should see Wicked's VPN egress IP instead of the user's ISP-assigned public IP. The access ISP can still see the VPN ingress IP, connection timing, protocol characteristics and traffic volume; a VPN cannot hide the subscriber from the ISP carrying the tunnel. IPv4/IPv6 routing, DNS, WebRTC and crash/reconnect leak tests plus a persistent WFP kill switch are required before claiming that direct-path exposure is prevented.
+
+Wicked's DDoS architecture will put public ingress behind a provider edge that supports the actual VPN transport (UDP/TCP), keep gateway origins private or edge-allowlisted, and separate VPN data plane from account and management services. Candidate approaches include Layer 4 proxying, Anycast scrubbing, private IPsec/GRE handoff, multi-region capacity and independent provider paths. Cloudflare Spectrum/Magic Transit, AWS Shield on supported resources, and OVHcloud Anti-DDoS/VAC are under evaluation only; no provider is selected or deployed. See [DDoS resilience and abuse protection](docs/DDOS_PROTECTION.md).
+
 ## Deliberate engineering simplification
 
 - Start with **one supported VPN engine: VpnHood**. Do not bundle a dozen engines or expose protocol choices until the first engine is reliable.
