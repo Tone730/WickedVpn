@@ -1,0 +1,136 @@
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+
+namespace Wicked.Core.Engine;
+
+/// <summary>
+/// Reads the VpnHood access key from a service-owned DPAPI machine-protected
+/// file. LocalMachine DPAPI is paired with an explicit SYSTEM/Administrators
+/// DACL; DPAPI machine scope alone is not an access-control boundary.
+/// </summary>
+public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
+{
+    public const string SupportedReference = "vault:VpnHoodAccessKey";
+    private const int MaximumSecretBytes = 16 * 1024;
+    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("WickedVPN|VpnHoodAccessKey|v1");
+    private readonly string _secretPath;
+
+    public DpapiAccessKeyProvider()
+    {
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        _secretPath = Path.Combine(root, "WickedVPN", "Secrets", "vpnhood-access-key.dpapi");
+    }
+
+    public Task<string> GetAccessKeyAsync(string reference, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!string.Equals(reference, SupportedReference, StringComparison.Ordinal))
+            throw new ArgumentException("Unsupported credential reference.", nameof(reference));
+
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("The Wicked VPN credential vault requires Windows DPAPI.");
+
+        if (!File.Exists(_secretPath))
+            throw new InvalidOperationException("The Wicked VPN credential store has not been provisioned.");
+
+        var directory = Path.GetDirectoryName(_secretPath)!;
+        EnsureProtectedDirectory(directory);
+        EnsureProtectedFile(_secretPath);
+
+        var encrypted = File.ReadAllBytes(_secretPath);
+        if (encrypted.Length is < 1 or > MaximumSecretBytes + 4096)
+            throw new InvalidDataException("The credential vault file has an invalid size.");
+
+        var clear = ProtectedData.Unprotect(encrypted, Entropy, DataProtectionScope.LocalMachine);
+        try
+        {
+            if (clear.Length is < 1 or > MaximumSecretBytes)
+                throw new InvalidDataException("The stored VPN credential has an invalid size.");
+            var value = new UTF8Encoding(false, true).GetString(clear);
+            if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl))
+                throw new InvalidDataException("The stored VPN credential has an invalid format.");
+            return Task.FromResult(value);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(clear);
+            CryptographicOperations.ZeroMemory(encrypted);
+        }
+    }
+
+    /// <summary>
+    /// Called only by an elevated, trusted provisioning host. The secret must
+    /// be supplied through a protected input channel, never command-line args
+    /// or environment variables.
+    /// </summary>
+    public static void Provision(string accessKey)
+    {
+        ArgumentNullException.ThrowIfNull(accessKey);
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("The Wicked VPN credential vault requires Windows DPAPI.");
+
+        var clear = new UTF8Encoding(false, true).GetBytes(accessKey);
+        if (clear.Length is < 1 or > MaximumSecretBytes || accessKey.Any(char.IsControl))
+        {
+            CryptographicOperations.ZeroMemory(clear);
+            throw new ArgumentException("The VPN access key must be valid UTF-8 text no larger than 16 KiB.", nameof(accessKey));
+        }
+
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        var directory = Path.Combine(root, "WickedVPN", "Secrets");
+        Directory.CreateDirectory(directory);
+        EnsureProtectedDirectory(directory);
+
+        var path = Path.Combine(directory, "vpnhood-access-key.dpapi");
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        byte[]? encrypted = null;
+        try
+        {
+            encrypted = ProtectedData.Protect(clear, Entropy, DataProtectionScope.LocalMachine);
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                stream.Write(encrypted);
+                stream.Flush(true);
+            }
+            EnsureProtectedFile(temporary);
+            File.Move(temporary, path, true);
+            EnsureProtectedFile(path);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(clear);
+            if (encrypted is not null) CryptographicOperations.ZeroMemory(encrypted);
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+    }
+
+    private static void EnsureProtectedDirectory(string path)
+    {
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new FileSystemAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(path).SetAccessControl(security);
+    }
+
+    private static void EnsureProtectedFile(string path)
+    {
+        var security = new FileSecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new FileSystemAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            FileSystemRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            FileSystemRights.FullControl, AccessControlType.Allow));
+        File.SetAccessControl(path, security);
+    }
+}
