@@ -28,7 +28,7 @@ Request examples:
 ```
 
 ```json
-{"command":"connect","profileId":"profile-001","accessKeyReference":"environment:WICKED_VPNHOOD_ACCESS_KEY"}
+{"command":"connect","profileId":"profile-001"}
 ```
 
 ```json
@@ -55,7 +55,7 @@ Supported commands: `status`, `connect`, `disconnect`.
 
 ## Desktop client
 
-Electron main process connects to the pipe. Preload exposes only three fixed methods: status, connect(profileId), and disconnect. Profile IDs are restricted to 1–80 ASCII letters, digits, dots, underscores or hyphens. The renderer cannot select a pipe name, send arbitrary JSON, or provide an access key.
+Electron main process connects to the pipe. Preload exposes only three fixed methods: status, connect(profileId), and disconnect. Profile IDs are restricted to 1–80 ASCII letters, digits, dots, underscores or hyphens. The renderer cannot select a pipe name, send arbitrary JSON, or provide an access key or credential reference. The service resolves the configured credential internally through its fixed vault reference (`vault:VpnHoodAccessKey`); the renderer must never choose a vault key, environment variable, file path, or secret source.
 
 ## Provisioning
 
@@ -64,5 +64,5 @@ The prototype provisioning script `scripts/install-service.ps1` configures the a
 ## Current hardening status
 
 - Implemented: explicit SID DACL, bounded length-prefixed JSON, per-request timeout, restricted Electron preload API, sender-frame/origin checks.
-- Not yet implemented: per-client rate limiting, integration tests for ACL denial and malformed frames, secure credential vault, signed production installer, and persistent firewall kill switch.
+- Not yet implemented: per-client rate limiting, integration tests for ACL denial and malformed frames, Windows validation of the DPAPI credential vault, signed production installer, and persistent firewall kill switch.\n\n## Required IPC abuse-resistance tests\n\nBefore production, exercise the pipe with an unauthorized SID, a missing or malformed length prefix, zero-length and oversized frames, truncated payloads, invalid UTF-8, malformed JSON, unknown commands, out-of-range profile IDs, slow partial writes, clients that stop reading responses, and repeated connect/disconnect requests. The service must reject invalid frames before allocating unbounded memory, apply a bounded per-client request budget, enforce deadlines, cancel abandoned operations, and avoid logging request payloads or credential material. A malformed client must not terminate the service or affect an established tunnel.\n\nThe 16 KiB frame limit and 30-second request deadline are protocol bounds, not proof of rate limiting or denial-of-service resistance. Production acceptance requires measured concurrency limits, bounded queues, and tests demonstrating that a local unprivileged process cannot exhaust service resources.
 - The VPN engine rejects connection attempts until persistent Windows traffic enforcement is implemented and verified.
