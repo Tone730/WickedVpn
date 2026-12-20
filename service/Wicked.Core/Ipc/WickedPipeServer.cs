@@ -25,11 +25,21 @@ public sealed class WickedPipeServer(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var allowedSidText = Environment.GetEnvironmentVariable("WICKED_ALLOWED_CLIENT_SID");
-        if (string.IsNullOrWhiteSpace(allowedSidText) ||
-            !SecurityIdentifier.TryParse(allowedSidText, out var allowedSid))
+        if (string.IsNullOrWhiteSpace(allowedSidText))
         {
-            logger.LogCritical("WICKED_ALLOWED_CLIENT_SID is missing or invalid. IPC endpoint will not start.");
+            logger.LogCritical("WICKED_ALLOWED_CLIENT_SID is missing. IPC endpoint will not start.");
             throw new InvalidOperationException("The installer must configure WICKED_ALLOWED_CLIENT_SID before starting Wicked Core.");
+        }
+
+        SecurityIdentifier allowedSid;
+        try
+        {
+            allowedSid = new SecurityIdentifier(allowedSidText);
+        }
+        catch (ArgumentException)
+        {
+            logger.LogCritical("WICKED_ALLOWED_CLIENT_SID is invalid. IPC endpoint will not start.");
+            throw new InvalidOperationException("WICKED_ALLOWED_CLIENT_SID must contain a valid Windows SID.");
         }
 
         var security = new PipeSecurity();
