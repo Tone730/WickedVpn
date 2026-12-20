@@ -16,6 +16,8 @@ namespace Wicked.Core.Engine;
 /// </summary>
 public sealed class VpnHoodEngine(ILogger<VpnHoodEngine> logger) : IVpnEngine
 {
+    // Fail closed until the service-owned persistent Windows traffic policy is implemented and verified.
+    private const bool KillSwitchEnforcementAvailable = false;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private VpnHoodClient? _client;
     private WinTunVpnAdapter? _adapter;
@@ -26,6 +28,8 @@ public sealed class VpnHoodEngine(ILogger<VpnHoodEngine> logger) : IVpnEngine
     public async Task ConnectAsync(ConnectRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (!KillSwitchEnforcementAvailable)
+            throw new InvalidOperationException("Connection is blocked until persistent Windows kill-switch enforcement is implemented and verified.");
         if (string.IsNullOrWhiteSpace(request.ProfileId))
             throw new ArgumentException("A profile ID is required.", nameof(request));
         if (!string.Equals(request.AccessKeyReference, "environment:WICKED_VPNHOOD_ACCESS_KEY", StringComparison.Ordinal))
