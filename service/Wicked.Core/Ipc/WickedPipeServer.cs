@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -20,6 +21,7 @@ public sealed class WickedPipeServer(
 {
     public const string PipeName = "WickedVpn.Control.v1";
     private const int MaxMessageBytes = 16 * 1024;
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -68,13 +70,19 @@ public sealed class WickedPipeServer(
                 security);
 
             await pipe.WaitForConnectionAsync(stoppingToken);
+            using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            requestCts.CancelAfter(RequestTimeout);
             try
             {
-                await HandleClientAsync(pipe, stoppingToken);
+                await HandleClientAsync(pipe, requestCts.Token);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
+            }
+            catch (OperationCanceledException)
+            {
+                logger.LogWarning("Wicked VPN IPC request exceeded its time limit.");
             }
             catch (Exception ex)
             {
@@ -85,9 +93,9 @@ public sealed class WickedPipeServer(
 
     private async Task HandleClientAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
     {
-        var header = new byte[4];
+        var header = new byte[sizeof(int)];
         await pipe.ReadExactlyAsync(header, cancellationToken);
-        var length = BitConverter.ToInt32(header);
+        var length = BinaryPrimitives.ReadInt32LittleEndian(header);
         if (length is <= 0 or > MaxMessageBytes)
             throw new InvalidDataException("IPC message size is invalid.");
 
@@ -126,6 +134,10 @@ public sealed class WickedPipeServer(
                 {
                     response = new IpcResponse(false, "connect", engine.Status, "ENGINE_NOT_READY");
                 }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
                 catch (Exception)
                 {
                     response = new IpcResponse(false, "connect", engine.Status, "VPN_ENGINE_CONNECT_FAILED");
@@ -137,6 +149,10 @@ public sealed class WickedPipeServer(
                 {
                     await engine.DisconnectAsync(cancellationToken);
                     response = new IpcResponse(true, "disconnect", engine.Status);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch (Exception)
                 {
@@ -150,7 +166,9 @@ public sealed class WickedPipeServer(
         }
 
         var bytes = JsonSerializer.SerializeToUtf8Bytes(response, JsonOptions);
-        await pipe.WriteAsync(BitConverter.GetBytes(bytes.Length), cancellationToken);
+        var responseHeader = new byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32LittleEndian(responseHeader, bytes.Length);
+        await pipe.WriteAsync(responseHeader, cancellationToken);
         await pipe.WriteAsync(bytes, cancellationToken);
         await pipe.FlushAsync(cancellationToken);
     }
