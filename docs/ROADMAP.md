@@ -59,6 +59,11 @@ See [C2 and network threat detection](THREAT_DETECTION_AND_C2.md). Detection and
 
 ## 7. DDoS resilience and abuse protection
 - [ ] Contract and verify upstream DDoS scrubbing coverage for VPN gateway public endpoints
+- [ ] Hide subscriber IP from destinations through verified full-tunnel IPv4/IPv6 routing, protected DNS, and no direct-path leaks.
+- [ ] Ensure public VPN ingress terminates at a DDoS mitigation edge; keep gateway origins private or allowlisted to authenticated edge traffic only.
+- [ ] Evaluate Layer 4 UDP/TCP proxying, Anycast scrubbing, private IPsec/GRE handoff, and multi-provider/multi-region ingress against the actual VpnHood transport.
+- [ ] Complete provider due diligence for Cloudflare Spectrum/Magic Transit, AWS Shield on supported resources, OVHcloud Anti-DDoS/VAC, and specialist carrier scrubbing; select only after an authorized proof-of-concept.
+- [ ] Rotate any origin address exposed before edge cutover and audit DNS, IPv6, management, monitoring, and certificate/public metadata for bypass leaks.
 - [ ] Isolate VPN data plane from account, control-plane, update and management services
 - [ ] Add edge/API rate limits, request budgets, bounded concurrency and circuit breakers
 - [ ] Harden UDP/QUIC admission and TCP connection handling against resource-exhaustion floods
