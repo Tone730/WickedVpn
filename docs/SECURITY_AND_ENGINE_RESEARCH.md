@@ -30,7 +30,11 @@ Important operational constraints from upstream documentation:
 
 ## Service credential boundary
 
-The VpnHood engine no longer reads `WICKED_VPNHOOD_ACCESS_KEY` from the process environment. It requests the fixed `vault:VpnHoodAccessKey` reference through `IAccessKeyProvider`, keeping credential retrieval inside the privileged service. The currently registered `UnconfiguredAccessKeyProvider` intentionally refuses retrieval. This is a boundary only, not a credential vault: DPAPI encryption, restrictive ProgramData ACL verification, atomic provisioning/rotation, and recovery behavior must be implemented before any key can be used. The persistent kill-switch gate remains closed independently.
+The VpnHood engine does not read a credential from the process environment. It requests the fixed `vault:VpnHoodAccessKey` reference through `IAccessKeyProvider`, keeping credential retrieval inside the privileged service. The DPAPI-backed provider and hidden-input provisioning command are development/operator infrastructure—not a customer onboarding requirement.
+
+**Customer setup must not require PowerShell, manually entering a VpnHood access key, or handling a raw operator credential.** The intended production flow is: the user installs Wicked and signs in/activates an account; Wicked's backend authenticates the account and issues or brokers a device-scoped, revocable credential; the desktop app transfers that credential to the privileged service over the authenticated local IPC contract; the service stores it in its protected vault and retrieves it internally for VpnHood. The backend, device enrollment, credential issuance/rotation/revocation, and secure IPC provisioning flow are not implemented yet. Do not ship a shared operator access key in the client.
+
+The current DPAPI vault is a storage boundary only. It still requires Windows build and security validation, including ACL behavior, service identity, reparse-point and replacement races, corruption/recovery, rotation, and unauthorized access. The persistent kill-switch gate remains closed independently. The persistent kill-switch gate remains closed independently.
 
 ## Windows traffic enforcement
 
