@@ -60,5 +60,6 @@ References:
 - VpnHood adapter code is aligned with the documented constructor/connect pattern, but a Windows compile and live tunnel test are still required.
 - Named-pipe IPC now has a 30-second per-request deadline and explicit little-endian framing.
 - Electron IPC now rejects non-main-frame or untrusted-origin calls.
+- The VpnHood engine now has a hard fail-closed gate: Connect is rejected until persistent Windows kill-switch enforcement is implemented and verified. This is deliberate; do not remove the gate to make the button work.
 - No WFP kill switch, secure credential vault, installer service provisioning, real server catalog, or live tunnel validation is complete.
 - The current UI must continue to present engine/protection limitations honestly.
