@@ -3,6 +3,8 @@
 Product rule: **Simple by default. Advanced when requested.** Ship fewer features, but make every shipped feature reliable and understandable.
 
 ## 1. Friendly first connection
+
+Location, transport and gaming requirements: [Locations, transports and gaming performance](LOCATIONS_TRANSPORTS_AND_GAMING.md). The current location rows are illustrative only; real server locations and connection choices must not appear available until deployed and health-checked.
 - [x] Desktop shell and visual foundation
 - [x] Simple / Advanced mode entry point
 - [ ] Replace sample directory with a real, provisioned server catalog
