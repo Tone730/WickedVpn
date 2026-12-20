@@ -34,7 +34,7 @@ The VpnHood engine does not read a credential from the process environment. It r
 
 **Customer setup must not require PowerShell, manually entering a VpnHood access key, or handling a raw operator credential.** The intended production flow is: the user installs Wicked and signs in/activates an account; Wicked's backend authenticates the account and issues or brokers a device-scoped, revocable credential; the desktop app transfers that credential to the privileged service over the authenticated local IPC contract; the service stores it in its protected vault and retrieves it internally for VpnHood. The backend, device enrollment, credential issuance/rotation/revocation, and secure IPC provisioning flow are not implemented yet. Do not ship a shared operator access key in the client.
 
-The current DPAPI vault is a storage boundary only. It still requires Windows build and security validation, including ACL behavior, service identity, reparse-point and replacement races, corruption/recovery, rotation, and unauthorized access. The persistent kill-switch gate remains closed independently. The persistent kill-switch gate remains closed independently.
+The current DPAPI vault is a storage boundary only. It still requires Windows build and security validation, including ACL behavior, service identity, reparse-point and replacement races, corruption/recovery, rotation, and unauthorized access. The persistent kill-switch gate remains closed independently.
 
 ## Windows traffic enforcement
 
@@ -69,7 +69,7 @@ References:
 - Named-pipe IPC now has a 30-second per-request deadline and explicit little-endian framing.
 - Electron IPC now rejects non-main-frame or untrusted-origin calls.
 - The VpnHood engine now has a hard fail-closed gate: Connect is rejected until persistent Windows kill-switch enforcement is implemented and verified. This is deliberate; do not remove the gate to make the button work.
-- No WFP kill switch, secure credential vault, installer service provisioning, real server catalog, or live tunnel validation is complete.
+- No WFP kill switch, production account/device credential onboarding, validated installer/service provisioning, real server catalog, or live tunnel validation is complete. A DPAPI vault prototype exists but has not passed Windows build or security validation.
 - The current UI must continue to present engine/protection limitations honestly.
 
 
