@@ -1,19 +1,45 @@
 # WICKED VPN
 
-A privacy-first Windows desktop VPN and networking client, built around a React interface and a separately enforced Windows service.
+WICKED VPN is being built around one simple promise: **easy to use by default, powerful when you need it.**
 
-**Current status:** active early development. The repository contains a multi-page desktop UI, local proxy-profile organizer, illustrative server directory, preferences, brand assets, an Electron desktop shell, a Windows Service host, and a first VpnHood/WinTun engine adapter. It is **not yet a production VPN**: persistent firewall enforcement, secure credential storage, service installation validation, and live tunnel tests remain incomplete. The engine currently fails closed and rejects connection attempts until kill-switch enforcement is implemented and verified.
+The first release is Windows desktop first. The normal experience will be one clear connection screen, one-click connect/disconnect, and sensible automatic settings. Advanced networking tools will be available in Advanced mode rather than being forced on every user.
 
-## Run the UI
+**Development status:** the desktop interface, Electron shell, Windows service foundation, named-pipe bridge and first VpnHood/WinTun adapter exist. This is not yet a production VPN. There are no verified production servers, persistent kill switch, secure credential vault, or confirmed live tunnel. The engine deliberately rejects connections until traffic enforcement is implemented and tested.
 
-Windows desktop shell (Electron):
+## The simpler product
+
+### Simple mode — default
+- One main connection screen.
+- Choose a location or use automatic selection when real servers are available.
+- Clear connection and protection status in plain language.
+- Automatic safe defaults; no protocol or routing decisions required.
+- A short security summary that never claims protection without service evidence.
+
+### Advanced mode — optional
+- Proxy profile management and imports.
+- Protocol and routing controls as supported by the selected engine.
+- Detailed diagnostics, DNS options, split tunneling and performance information.
+- Expert settings with clear explanations and safe reset paths.
+
+Users should not need to understand VpnHood, WinTun, WFP, DNS routing or proxy protocols to connect.
+
+## Deliberate engineering simplification
+
+- Start with **one supported VPN engine: VpnHood**. Do not bundle a dozen engines or expose protocol choices until the first engine is reliable.
+- Keep the Windows service as the single owner of privileged networking, firewall policy and tunnel lifecycle.
+- Keep the desktop UI as a small client of a stable local IPC contract.
+- Add proxy support as an optional Advanced feature after secure credentials and real routing are ready.
+- Add other engines only when a concrete user need and testable maintenance plan justify them.
+- Prefer a small number of tested features over a long list of switches that do not work.
+
+## Run locally
 
 ```powershell
 npm install
 npm run desktop:dev
 ```
 
-Build the UI:
+Build the interface:
 
 ```powershell
 npm run build
@@ -25,72 +51,50 @@ Build the Windows installer on Windows:
 npm run desktop:dist
 ```
 
-See [Windows desktop host](docs/WINDOWS_DESKTOP.md) for the desktop bridge and limitations.
-
 Requirements: Node.js 20.19+ or 22.12+, npm.
-
-## Current modules
-
-- Overview dashboard with explicit engine and connection state.
-- Locations directory with search and region filters. Listed locations are sample data, not live endpoints.
-- Proxy Manager with local profile metadata. No proxy traffic is routed yet; credential storage and subscriptions are not implemented.
-- Security center documenting protections that must be enforced by the privileged service.
-- Local UI preferences. OS startup integration and secure durable settings are not connected.
-- Electron host with a narrow preload API and Windows named-pipe bridge.
-- Windows service host and first VpnHood/WinTun adapter, gated from connecting until the security enforcement milestone is complete.
 
 ## Architecture
 
-- Renderer: React + TypeScript; UI state is never proof of network protection.
-- Desktop host: Electron main process owns the local named-pipe connection. Renderer receives only a narrow status/connect/disconnect bridge.
-- Windows service: privileged tunnel host and future owner of persistent traffic enforcement.
-- Engine adapter: VpnHood is the first Windows feasibility target. WireGuard and sing-box remain separate candidates, not silently interchangeable implementations.
-- IPC: local named pipe with an explicit SID DACL, strict message size, request deadline and service-side validation.
-- Secrets: target Windows Credential Manager or DPAPI-backed storage. The current environment-variable access-key prototype is not a production credential vault.
+- React + TypeScript renderer.
+- Electron desktop host with a narrow preload bridge.
+- Wicked Core Windows service for privileged operations.
+- VpnHood/WinTun as the first tunnel implementation.
+- Windows Filtering Platform is the target for persistent fail-closed traffic enforcement.
+- Windows Credential Manager or DPAPI is the target for protected credentials.
+
+## Current limitations
+
+- Location entries in the UI are illustrative sample data, not real VPN servers.
+- Proxy profiles are local metadata only; no proxy traffic is routed.
+- Some preferences are local UI values and do not yet change Windows behavior.
+- Persistent kill switch, DNS/IPv6 leak protection, secure credential storage, signed updates and production installer validation are not complete.
+- The current VPN engine is intentionally gated from connecting.
+- No successful Windows build or live tunnel test is claimed.
 
 ## Windows service provisioning prototype
 
-After publishing the service for Windows, an elevated PowerShell session can register it and restrict the named pipe to the current Windows user:
+After publishing the service, an elevated PowerShell session can register it:
 
 ```powershell
 .\scripts\install-service.ps1 -ServiceExePath "C:\Program Files\Wicked VPN\Wicked.Core.exe"
 ```
 
-To select a different interactive user, pass that user's SID explicitly with `-AllowedClientSid`. The script sets only the non-secret `WICKED_ALLOWED_CLIENT_SID` machine environment variable, configures automatic startup and service recovery, and intentionally does not start the service or write a VPN access key.
-
-Remove the service registration with:
+Remove its registration:
 
 ```powershell
 .\scripts\uninstall-service.ps1
 ```
 
-These scripts are provisioning scaffolds, not a signed production installer. They do not install or verify WinTun, provision a secure VPN credential, configure a kill switch, or validate the service binary. Review and test them on a disposable Windows VM before use.
+These scripts are development scaffolding, not a signed production installer. They do not configure a VPN credential, install or validate WinTun, or implement a kill switch.
 
-## Current engine integration
+## Research references
 
-- VpnHood Core Client and WinTun adapter are pinned together at 9.1.905 and target .NET 11.
-- The current adapter reads a prototype access key from `WICKED_VPNHOOD_ACCESS_KEY`; do not put production credentials in a broadly readable machine environment variable.
-- The engine currently rejects connection attempts because persistent Windows kill-switch enforcement is not yet implemented and verified.
-- Tunnel integration alone is not a substitute for persistent firewall enforcement or DNS/IPv6 leak testing.
+- [VpnHood](https://github.com/vpnhood/VpnHood) — first engine candidate and Windows integration.
+- [WireGuard for Windows](https://github.com/WireGuard/wireguard-windows) — service and tunnel lifecycle reference.
+- [Mullvad VPN app](https://github.com/mullvad/mullvadvpn-app) — simple UI / privileged daemon separation.
+- [sing-box](https://github.com/SagerNet/sing-box) — possible later advanced proxy integration.
+- [Windows Filtering Platform](https://learn.microsoft.com/en-us/windows/win32/fwp/) — persistent OS-level enforcement research.
 
-## Engineering rules
+See [Security and engine research](docs/SECURITY_AND_ENGINE_RESEARCH.md) and [Product simplification](docs/PRODUCT_SIMPLIFICATION.md).
 
-1. Never show “protected” unless the service confirms both an active tunnel and effective traffic enforcement.
-2. Kill-switch policy must survive GUI crashes, service restarts and reboot.
-3. Never silently downgrade transport security.
-4. Treat imported proxy profiles and subscription URLs as untrusted input.
-5. Keep credentials out of logs and plaintext persistence.
-6. Audit upstream licenses and preserve notices before integrating third-party code.
-
-## Upstream research
-
-- [VpnHood](https://github.com/vpnhood/VpnHood) — modular .NET VPN engine and Windows client/service architecture. See [engine documentation](https://developer.vpnhood.com/articles/use-the-engine.html).
-- [WireGuard for Windows](https://github.com/WireGuard/wireguard-windows) — reference for a Windows tunnel service and driver lifecycle.
-- [sing-box](https://github.com/SagerNet/sing-box) — broad proxy and tunnel protocol coverage; review license and distribution obligations before bundling.
-- [Mullvad VPN app](https://github.com/mullvad/mullvadvpn-app) — useful daemon/UI separation and security design reference.
-- [Firezone](https://github.com/firezone/firezone) — identity-aware WireGuard access and gateway patterns for a later private-network module.
-- [Windows Filtering Platform](https://learn.microsoft.com/en-us/windows/win32/fwp/) — Microsoft packet filtering platform being evaluated for persistent fail-closed enforcement.
-
-See [Security and engine research](docs/SECURITY_AND_ENGINE_RESEARCH.md) for implementation notes and validation gates.
-
-No project-wide license has been selected yet. Do not assume upstream code can be copied into this repository.
+No project-wide license has been selected. Audit upstream licenses before bundling or copying code.
