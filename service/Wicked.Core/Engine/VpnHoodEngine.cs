@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Wicked.Core.Contracts;
@@ -14,7 +13,9 @@ namespace Wicked.Core.Engine;
 /// a compatible WinTun installation, and an operator-provisioned access key.
 /// Firewall lockdown and leak-protection enforcement are separate pending work.
 /// </summary>
-public sealed class VpnHoodEngine(ILogger<VpnHoodEngine> logger) : IVpnEngine
+public sealed class VpnHoodEngine(
+    ILogger<VpnHoodEngine> logger,
+    IAccessKeyProvider accessKeyProvider) : IVpnEngine
 {
     // Fail closed until the service-owned persistent Windows traffic policy is implemented and verified.
     private const bool KillSwitchEnforcementAvailable = false;
@@ -32,8 +33,8 @@ public sealed class VpnHoodEngine(ILogger<VpnHoodEngine> logger) : IVpnEngine
             throw new InvalidOperationException("Connection is blocked until persistent Windows kill-switch enforcement is implemented and verified.");
         if (string.IsNullOrWhiteSpace(request.ProfileId))
             throw new ArgumentException("A profile ID is required.", nameof(request));
-        if (!string.Equals(request.AccessKeyReference, "environment:WICKED_VPNHOOD_ACCESS_KEY", StringComparison.Ordinal))
-            throw new ArgumentException("Only the configured service environment-key reference is accepted.", nameof(request));
+        if (!string.Equals(request.AccessKeyReference, "vault:VpnHoodAccessKey", StringComparison.Ordinal))
+            throw new ArgumentException("Only the service vault reference is accepted.", nameof(request));
 
         await _gate.WaitAsync(cancellationToken);
         try
@@ -41,9 +42,9 @@ public sealed class VpnHoodEngine(ILogger<VpnHoodEngine> logger) : IVpnEngine
             if (_client is not null)
                 throw new InvalidOperationException("A VPN client session already exists.");
 
-            var accessKey = Environment.GetEnvironmentVariable("WICKED_VPNHOOD_ACCESS_KEY");
+            var accessKey = await accessKeyProvider.GetAccessKeyAsync(request.AccessKeyReference, cancellationToken);
             if (string.IsNullOrWhiteSpace(accessKey))
-                throw new InvalidOperationException("VPN server access key is not configured on the service.");
+                throw new InvalidOperationException("VPN server access key is not provisioned in the service credential store.");
 
             _status = new ConnectionStatus(ConnectionPhase.Connecting, request.ProfileId, DateTimeOffset.UtcNow, null);
             var adapterName = "WickedVPN";
