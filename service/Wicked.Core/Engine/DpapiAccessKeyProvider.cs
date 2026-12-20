@@ -65,18 +65,22 @@ public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
     /// be supplied through a protected input channel, never command-line args
     /// or environment variables.
     /// </summary>
-    public static void Provision(string accessKey)
+    public static void Provision(ReadOnlySpan<char> accessKey)
     {
-        ArgumentNullException.ThrowIfNull(accessKey);
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("The Wicked VPN credential vault requires Windows DPAPI.");
 
-        var clear = new UTF8Encoding(false, true).GetBytes(accessKey);
-        if (clear.Length is < 1 or > MaximumSecretBytes || accessKey.Any(char.IsControl))
-        {
-            CryptographicOperations.ZeroMemory(clear);
+        var encoder = new UTF8Encoding(false, true);
+        var byteCount = encoder.GetByteCount(accessKey);
+        if (byteCount is < 1 or > MaximumSecretBytes)
             throw new ArgumentException("The VPN access key must be valid UTF-8 text no larger than 16 KiB.", nameof(accessKey));
+        foreach (var character in accessKey)
+        {
+            if (char.IsControl(character))
+                throw new ArgumentException("The VPN access key contains an invalid control character.", nameof(accessKey));
         }
+
+        var clear = encoder.GetBytes(accessKey);
 
         var root = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         var directory = Path.Combine(root, "WickedVPN", "Secrets");
