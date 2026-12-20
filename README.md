@@ -18,7 +18,7 @@ The first release is Windows desktop first. The normal experience will be one cl
 ### Advanced mode — optional
 - Proxy profile management and imports.
 - Protocol and routing controls as supported by the selected engine.
-- Detailed diagnostics, DNS options, split tunneling and performance information.
+- Local, non-identifying diagnostics, DNS options, split tunneling and aggregate performance information. No browsing, DNS-query or destination history.
 - Expert settings with clear explanations and safe reset paths.
 
 Users should not need to understand VpnHood, WinTun, WFP, DNS routing or proxy protocols to connect.
@@ -64,7 +64,7 @@ Requirements: Node.js 20.19+ or 22.12+, npm.
 - Wicked Core Windows service for privileged operations.
 - VpnHood/WinTun as the first tunnel implementation.
 - Windows Filtering Platform is the target for persistent fail-closed traffic enforcement.
-- A service-only credential-provider boundary now uses a DPAPI-backed machine-protected file with SYSTEM/Administrators ACLs and an elevated hidden-input provisioning mode. This implementation has not yet been compiled or security-tested on Windows.
+- A service-only credential-provider boundary has a DPAPI-backed machine-protected file prototype with SYSTEM/Administrators ACLs and an elevated hidden-input provisioning mode. It has not yet been compiled or security-tested on Windows, so it is not a validated production vault.
 
 ## Current limitations
 
