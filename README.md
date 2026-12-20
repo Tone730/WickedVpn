@@ -33,6 +33,12 @@ The security roadmap includes local command-and-control (C2) and malicious-desti
 
 Detection must remain privacy-first: no TLS interception, payload inspection, uploaded DNS/browsing history, or account-linked flow timelines. Threat matching should happen locally; high-confidence blocking must be enforced by the privileged service through validated WFP policy. **This feature is planned, not implemented.** Wicked does not currently scan for or block C2 traffic. See [C2 and network threat detection](docs/THREAT_DETECTION_AND_C2.md).
 
+## DDoS resilience
+
+Wicked's roadmap includes layered DDoS resilience for its own VPN gateways and public services: upstream traffic scrubbing, isolated control-plane services, rate limits and resource budgets, hardened UDP/QUIC and TCP admission, health-based failover, and aggregate incident telemetry. The Windows client is also intended to use a service-owned deny-by-default inbound firewall policy once WFP enforcement is implemented and validated.
+
+This does **not** mean a VPN can prevent attacks against every website or game server, or stop an attack that saturates a user's ISP link. No DDoS mitigation is currently deployed. Actual protection depends on contracted upstream capacity and tested infrastructure. See [DDoS resilience and abuse protection](docs/DDOS_PROTECTION.md).
+
 ## Deliberate engineering simplification
 
 - Start with **one supported VPN engine: VpnHood**. Do not bundle a dozen engines or expose protocol choices until the first engine is reliable.
