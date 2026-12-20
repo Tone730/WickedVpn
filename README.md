@@ -60,7 +60,7 @@ Requirements: Node.js 20.19+ or 22.12+, npm.
 - Wicked Core Windows service for privileged operations.
 - VpnHood/WinTun as the first tunnel implementation.
 - Windows Filtering Platform is the target for persistent fail-closed traffic enforcement.
-- Windows Credential Manager or DPAPI is the target for protected credentials.
+- A service-only credential-provider boundary now replaces direct environment-variable access. DPAPI-backed storage and secure provisioning are still pending.
 
 ## Current limitations
 
