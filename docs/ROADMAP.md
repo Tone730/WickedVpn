@@ -46,7 +46,18 @@ Product rule: **Simple by default. Advanced when requested.** Ship fewer feature
 
 See [Privacy and account model](PRIVACY_AND_ACCOUNT_MODEL.md) and [Privacy verification gates](PRIVACY_VERIFICATION_GATES.md).
 
-## 6. Release quality
+## 6. C2 and network threat protection
+- [ ] Signed, versioned threat-intelligence feed ingestion with freshness, rollback and tamper checks
+- [ ] Local DNS/domain and remote-IP reputation matching; no upload of DNS or browsing history
+- [ ] Explainable alerts with domain, remote IP, port/protocol, ASN/provider, approximate GeoIP and confidence
+- [ ] Windows WFP/ALE process attribution where reliable, kept local to the device
+- [ ] Bounded in-memory behavior signals for beacon-like patterns; no payload inspection or TLS interception
+- [ ] Service-owned WFP blocking for high-confidence C2 indicators, gated on persistent kill-switch validation
+- [ ] False-positive, encrypted-DNS, IPv4/IPv6, crash/reboot and privacy-retention tests
+
+See [C2 and network threat detection](THREAT_DETECTION_AND_C2.md). Detection and blocking are not implemented yet; no protection badge until release gates pass.
+
+## 7. Release quality
 - [ ] Automated UI, IPC and service tests
 - [ ] Windows 10/11 compatibility matrix
 - [ ] Signed installer and signed update pipeline
