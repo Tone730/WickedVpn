@@ -23,6 +23,10 @@ The first release is Windows desktop first. The normal experience will be one cl
 
 Users should not need to understand VpnHood, WinTun, WFP, DNS routing or proxy protocols to connect.
 
+## Privacy-first sign-in
+
+WICKED VPN is designed around anonymous account numbers, inspired by Mullvad. Account creation must not require a name, email address, phone number, social login, or advertising identity. The target design excludes activity logs, DNS/browsing history, source-IP-to-account records, advertising trackers, and third-party analytics. Payments may involve separate providers that can receive billing information; those boundaries must be disclosed. This privacy model is a requirement, not a claim that the unfinished product already meets it. Anonymous account creation, backend authentication, payment separation, logging controls, retention automation, and independent review are not implemented yet. See [Privacy and account model](docs/PRIVACY_AND_ACCOUNT_MODEL.md).
+
 ## Deliberate engineering simplification
 
 - Start with **one supported VPN engine: VpnHood**. Do not bundle a dozen engines or expose protocol choices until the first engine is reliable.
@@ -77,7 +81,7 @@ The service install/uninstall scripts below are developer packaging scaffolding,
 
 **End users must not need PowerShell, an access key, or manual credential provisioning.** The `--provision-access-key` command is an internal development/operator bootstrap only; it is not part of the intended customer setup or onboarding flow. For a production release, Wicked must obtain or mint a device-scoped VpnHood credential through its account/licensing backend during normal app onboarding, then deliver it to the privileged service over the authenticated local IPC boundary and store it in the service-owned vault. The user should only install Wicked, sign in or activate their subscription, and press Connect.
 
-The production onboarding/backend flow does not exist yet. Until it is implemented, there is no customer-ready way to supply a real VpnHood credential, and the engine remains blocked by the missing persistent kill switch. Do not ask customers to run the provisioning command or share operator access keys.
+The production onboarding/backend flow does not exist yet. The target is anonymous account-number sign-in with no required personal details, not email/password registration. Until it is implemented, there is no customer-ready way to supply a real VpnHood credential, and the engine remains blocked by the missing persistent kill switch. Do not ask customers to run the provisioning command or share operator access keys.
 
 ## Research references
 
