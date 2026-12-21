@@ -32,7 +32,8 @@ public sealed class WickedPipeServer(
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
         {
-            MaxDepth = 8
+            MaxDepth = 8,
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
         };
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
         return options;
@@ -138,6 +139,33 @@ public sealed class WickedPipeServer(
         sid.IsWellKnown(WellKnownSidType.InteractiveSid) ||
         sid.IsWellKnown(WellKnownSidType.BuiltinGuestsSid);
 
+    private static bool ContainsControlCharacters(string value)
+    {
+        foreach (var character in value)
+            if (char.IsControl(character))
+                return true;
+        return false;
+    }
+
+    private static void EnsureNoDuplicateProperties(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in element.EnumerateObject())
+            {
+                if (!names.Add(property.Name))
+                    throw new InvalidDataException("IPC JSON contains a duplicate property.");
+                EnsureNoDuplicateProperties(property.Value);
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in element.EnumerateArray())
+                EnsureNoDuplicateProperties(item);
+        }
+    }
+
     private async Task HandleClientAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
     {
         var header = new byte[sizeof(int)];
@@ -148,11 +176,19 @@ public sealed class WickedPipeServer(
 
         var payload = new byte[length];
         await pipe.ReadExactlyAsync(payload, cancellationToken);
+        using var document = JsonDocument.Parse(payload, new JsonDocumentOptions
+        {
+            MaxDepth = 8,
+            CommentHandling = JsonCommentHandling.Disallow,
+            AllowTrailingCommas = false
+        });
+        EnsureNoDuplicateProperties(document.RootElement);
         var request = JsonSerializer.Deserialize<IpcRequest>(payload, JsonOptions)
             ?? throw new InvalidDataException("IPC request is empty.");
 
         if (string.IsNullOrWhiteSpace(request.Command) ||
-            request.Command.Length > MaxCommandCharacters)
+            request.Command.Length > MaxCommandCharacters ||
+            ContainsControlCharacters(request.Command))
             throw new InvalidDataException("IPC command is invalid.");
 
         IpcResponse response;
@@ -165,8 +201,10 @@ public sealed class WickedPipeServer(
             case "connect":
                 if (string.IsNullOrWhiteSpace(request.ProfileId) ||
                     request.ProfileId.Length > MaxProfileIdCharacters ||
+                    ContainsControlCharacters(request.ProfileId) ||
                     string.IsNullOrWhiteSpace(request.AccessKeyReference) ||
-                    request.AccessKeyReference.Length > MaxCredentialReferenceCharacters)
+                    request.AccessKeyReference.Length > MaxCredentialReferenceCharacters ||
+                    ContainsControlCharacters(request.AccessKeyReference))
                 {
                     response = new IpcResponse(false, "connect", engine.Status, "INVALID_REQUEST");
                     break;
