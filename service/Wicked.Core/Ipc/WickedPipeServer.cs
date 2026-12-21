@@ -151,7 +151,7 @@ public sealed class WickedPipeServer(
     {
         if (element.ValueKind == JsonValueKind.Object)
         {
-            var names = new HashSet<string>(StringComparer.Ordinal);
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var property in element.EnumerateObject())
             {
                 if (!names.Add(property.Name))
@@ -182,6 +182,8 @@ public sealed class WickedPipeServer(
             CommentHandling = JsonCommentHandling.Disallow,
             AllowTrailingCommas = false
         });
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("IPC request must be a JSON object.");
         EnsureNoDuplicateProperties(document.RootElement);
         var request = JsonSerializer.Deserialize<IpcRequest>(payload, JsonOptions)
             ?? throw new InvalidDataException("IPC request is empty.");
