@@ -2,9 +2,9 @@ const { app, BrowserWindow, ipcMain } = require("electron");
 const net = require("node:net");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { MAX_FRAME, encodeFrame, decodeFrame } = require("./service-protocol.cjs");
 
 const PIPE_PATH = "\\\\.\\pipe\\WickedVpn.Control.v1";
-const MAX_FRAME = 16 * 1024;
 const isDev = !app.isPackaged;
 const DEV_ORIGIN = "http://127.0.0.1:5173";
 const APP_FILE_URL = pathToFileURL(path.join(__dirname, "../dist/index.html")).href;
@@ -22,7 +22,7 @@ function requestService(message, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection(PIPE_PATH);
     let buffer = Buffer.alloc(0);
-    let expected = null;
+    let expectedTotal = null;
     let settled = false;
     const finish = (error, value) => {
       if (settled) return;
@@ -33,23 +33,44 @@ function requestService(message, timeoutMs = 5000) {
     socket.setTimeout(timeoutMs, () => finish(new Error("SERVICE_TIMEOUT")));
     socket.on("error", () => finish(new Error("SERVICE_UNAVAILABLE")));
     socket.on("connect", () => {
-      const payload = Buffer.from(JSON.stringify(message), "utf8");
-      if (payload.length > MAX_FRAME) return finish(new Error("REQUEST_TOO_LARGE"));
-      const header = Buffer.alloc(4);
-      header.writeInt32LE(payload.length, 0);
-      socket.write(Buffer.concat([header, payload]));
+      try {
+        socket.write(encodeFrame(message));
+      } catch {
+        finish(new Error("REQUEST_TOO_LARGE"));
+      }
     });
     socket.on("data", chunk => {
-      buffer = Buffer.concat([buffer, chunk]);
-      if (expected === null && buffer.length >= 4) {
-        expected = buffer.readInt32LE(0);
-        buffer = buffer.subarray(4);
-        if (expected <= 0 || expected > MAX_FRAME) return finish(new Error("INVALID_SERVICE_FRAME"));
+      if (settled) return;
+      if (buffer.length + chunk.length > MAX_FRAME + 4) {
+        finish(new Error("INVALID_SERVICE_FRAME"));
+        return;
       }
-      if (expected !== null && buffer.length >= expected) {
-        try { finish(null, JSON.parse(buffer.subarray(0, expected).toString("utf8"))); }
-        catch { finish(new Error("INVALID_SERVICE_RESPONSE")); }
+      buffer = Buffer.concat([buffer, chunk], buffer.length + chunk.length);
+      if (expectedTotal === null && buffer.length >= 4) {
+        const length = buffer.readInt32LE(0);
+        if (length <= 0 || length > MAX_FRAME) {
+          finish(new Error("INVALID_SERVICE_FRAME"));
+          return;
+        }
+        expectedTotal = length + 4;
       }
+      if (expectedTotal !== null && buffer.length >= expectedTotal) {
+        if (buffer.length !== expectedTotal) {
+          finish(new Error("INVALID_SERVICE_FRAME"));
+          return;
+        }
+        try {
+          finish(null, decodeFrame(buffer));
+        } catch (error) {
+          finish(error);
+        }
+      }
+    });
+    socket.on("end", () => {
+      if (!settled) finish(new Error("INCOMPLETE_SERVICE_RESPONSE"));
+    });
+    socket.on("close", () => {
+      if (!settled) finish(new Error("INCOMPLETE_SERVICE_RESPONSE"));
     });
   });
 }
