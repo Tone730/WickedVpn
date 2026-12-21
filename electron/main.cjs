@@ -1,17 +1,19 @@
 const { app, BrowserWindow, ipcMain } = require("electron");
 const net = require("node:net");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 
 const PIPE_PATH = "\\\\.\\pipe\\WickedVpn.Control.v1";
 const MAX_FRAME = 16 * 1024;
 const isDev = !app.isPackaged;
 const DEV_ORIGIN = "http://127.0.0.1:5173";
+const APP_FILE_URL = pathToFileURL(path.join(__dirname, "../dist/index.html")).href;
 
 function assertTrustedFrame(event) {
   const frame = event.senderFrame;
   if (!frame || frame !== event.sender.mainFrame) throw new Error("UNTRUSTED_IPC_FRAME");
   const url = frame.url;
-  if (isDev ? url !== DEV_ORIGIN + "/" && !url.startsWith(DEV_ORIGIN + "/") : !url.startsWith("file://")) {
+  if (isDev ? url !== DEV_ORIGIN + "/" && !url.startsWith(DEV_ORIGIN + "/") : url !== APP_FILE_URL) {
     throw new Error("UNTRUSTED_IPC_ORIGIN");
   }
 }
@@ -66,7 +68,7 @@ ipcMain.handle("wicked:connect", async (event, profileId) => {
   return requestService({
     command: "connect",
     profileId,
-    accessKeyReference: "environment:WICKED_VPNHOOD_ACCESS_KEY"
+    accessKeyReference: "vault:VpnHoodAccessKey"
   }, 30000);
 });
 ipcMain.handle("wicked:disconnect", async event => {
@@ -94,7 +96,7 @@ function createWindow() {
   win.webContents.on("will-navigate", (event, url) => {
     const trusted = isDev
       ? url === DEV_ORIGIN || url.startsWith(DEV_ORIGIN + "/")
-      : url.startsWith("file://");
+      : url === APP_FILE_URL;
     if (!trusted) event.preventDefault();
   });
 
