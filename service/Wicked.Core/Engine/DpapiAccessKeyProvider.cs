@@ -96,7 +96,8 @@ public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
                 throw new ArgumentException("The VPN access key contains an invalid control character.", nameof(accessKey));
         }
 
-        var clear = encoder.GetBytes(accessKey);
+        var clear = new byte[byteCount];
+        encoder.GetBytes(accessKey, clear.AsSpan());
         byte[]? encrypted = null;
         string? temporary = null;
         try
