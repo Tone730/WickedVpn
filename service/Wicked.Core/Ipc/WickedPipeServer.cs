@@ -91,7 +91,24 @@ public sealed class WickedPipeServer(
                 outBufferSize: 4096,
                 security);
 
-            await pipe.WaitForConnectionAsync(stoppingToken);
+            // A permitted local client must not be able to occupy the only pipe
+            // instance indefinitely without sending a request.
+            using var acceptCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            acceptCts.CancelAfter(TimeSpan.FromSeconds(15));
+            try
+            {
+                await pipe.WaitForConnectionAsync(acceptCts.Token);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (OperationCanceledException)
+            {
+                logger.LogDebug("Wicked VPN IPC connection attempt expired before a client connected.");
+                continue;
+            }
+
             using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             requestCts.CancelAfter(RequestTimeout);
             try
