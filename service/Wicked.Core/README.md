@@ -40,7 +40,7 @@ The service must run with the elevated permissions required by the WinTun adapte
 - Named-pipe IPC endpoint with a protected Windows DACL, bounded length-prefixed JSON frames, and status/connect/disconnect requests.
 - VpnHood adapter using `VpnHoodClient`, `WinTunVpnAdapter`, and the documented Windows client flow.
 - Stable per-install client ID under `%ProgramData%\WickedVPN\client-id`.
-- Service-owned DPAPI credential vault with SYSTEM/Administrators ACLs.
+- Service-owned DPAPI credential vault with SYSTEM/Administrators ACLs; reads verify the protected DACL and fail closed on unexpected principals or inheritance instead of silently rewriting permissions.
 - Elevated hidden-input operator provisioning mode.
 - Service host registers the VpnHood adapter.
 
