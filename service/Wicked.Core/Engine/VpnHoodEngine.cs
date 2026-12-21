@@ -81,7 +81,17 @@ public sealed class VpnHoodEngine(
         }
         catch
         {
-            await DisposeClientAsync();
+            // Cleanup failure must not hide the original connection failure or
+            // leave the service reporting a stale Connecting state.
+            try
+            {
+                await DisposeClientAsync();
+            }
+            catch (Exception cleanupException)
+            {
+                logger.LogError("VpnHood cleanup after failed connect also failed: {ExceptionType}.", cleanupException.GetType().Name);
+            }
+
             _status = new ConnectionStatus(ConnectionPhase.Faulted, request.ProfileId, DateTimeOffset.UtcNow, "VPN_ENGINE_CONNECT_FAILED");
             throw;
         }
@@ -97,9 +107,17 @@ public sealed class VpnHoodEngine(
         try
         {
             _status = new ConnectionStatus(ConnectionPhase.Disconnecting, _status.ProfileId, DateTimeOffset.UtcNow, null);
-            await DisposeClientAsync();
-            _status = ConnectionStatus.Disconnected();
-            logger.LogInformation("VpnHood session disposed.");
+            try
+            {
+                await DisposeClientAsync();
+                _status = ConnectionStatus.Disconnected();
+                logger.LogInformation("VpnHood session disposed.");
+            }
+            catch
+            {
+                _status = new ConnectionStatus(ConnectionPhase.Faulted, _status.ProfileId, DateTimeOffset.UtcNow, "VPN_ENGINE_DISCONNECT_FAILED");
+                throw;
+            }
         }
         finally
         {
@@ -129,12 +147,13 @@ public sealed class VpnHoodEngine(
 
     private async Task DisposeClientAsync()
     {
-        if (_client is not null)
-        {
-            await _client.DisposeAsync();
-            _client = null;
-        }
+        // Detach references before awaiting disposal so a throwing DisposeAsync
+        // cannot leave a half-disposed client eligible for accidental reuse.
+        var client = _client;
+        _client = null;
         _adapter = null;
+        if (client is not null)
+            await client.DisposeAsync();
     }
 
     public async ValueTask DisposeAsync()
