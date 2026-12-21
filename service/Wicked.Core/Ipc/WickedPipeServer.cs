@@ -13,7 +13,7 @@ namespace Wicked.Core.Ipc;
 
 /// <summary>
 /// Local named-pipe control endpoint. The installer must provision
-/// WICKED_ALLOWED_CLIENT_SID with the interactive user's SID.
+/// WICKED_ALLOWED_CLIENT_SID with one intended interactive user's SID.
 /// No pipe is created with a permissive default ACL.
 /// </summary>
 public sealed class WickedPipeServer(
@@ -22,12 +22,18 @@ public sealed class WickedPipeServer(
 {
     public const string PipeName = "WickedVpn.Control.v1";
     private const int MaxMessageBytes = 16 * 1024;
+    private const int MaxCommandCharacters = 32;
+    private const int MaxProfileIdCharacters = 128;
+    private const int MaxCredentialReferenceCharacters = 128;
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
     private static JsonSerializerOptions CreateJsonOptions()
     {
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            MaxDepth = 8
+        };
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
         return options;
     }
@@ -50,6 +56,14 @@ public sealed class WickedPipeServer(
         {
             logger.LogCritical("WICKED_ALLOWED_CLIENT_SID is invalid. IPC endpoint will not start.");
             throw new InvalidOperationException("WICKED_ALLOWED_CLIENT_SID must contain a valid Windows SID.");
+        }
+
+        // Reject broad built-in principals. A typo or unsafe installer setting
+        // must not silently grant every local user access to the control pipe.
+        if (IsBroadPrincipal(allowedSid))
+        {
+            logger.LogCritical("WICKED_ALLOWED_CLIENT_SID identifies a broad Windows principal. IPC endpoint will not start.");
+            throw new InvalidOperationException("WICKED_ALLOWED_CLIENT_SID must identify one intended user, not a broad Windows group.");
         }
 
         var security = new PipeSecurity();
@@ -94,10 +108,18 @@ public sealed class WickedPipeServer(
             }
             catch (Exception ex)
             {
+                // Do not log request payloads, credential references, or user data.
                 logger.LogWarning("Wicked VPN IPC request failed: {ExceptionType}", ex.GetType().Name);
             }
         }
     }
+
+    private static bool IsBroadPrincipal(SecurityIdentifier sid) =>
+        sid.IsWellKnown(WellKnownSidType.WorldSid) ||
+        sid.IsWellKnown(WellKnownSidType.AuthenticatedUserSid) ||
+        sid.IsWellKnown(WellKnownSidType.BuiltinUsersSid) ||
+        sid.IsWellKnown(WellKnownSidType.InteractiveSid) ||
+        sid.IsWellKnown(WellKnownSidType.BuiltinGuestsSid);
 
     private async Task HandleClientAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
     {
@@ -112,6 +134,10 @@ public sealed class WickedPipeServer(
         var request = JsonSerializer.Deserialize<IpcRequest>(payload, JsonOptions)
             ?? throw new InvalidDataException("IPC request is empty.");
 
+        if (string.IsNullOrWhiteSpace(request.Command) ||
+            request.Command.Length > MaxCommandCharacters)
+            throw new InvalidDataException("IPC command is invalid.");
+
         IpcResponse response;
         switch (request.Command)
         {
@@ -121,7 +147,9 @@ public sealed class WickedPipeServer(
 
             case "connect":
                 if (string.IsNullOrWhiteSpace(request.ProfileId) ||
-                    string.IsNullOrWhiteSpace(request.AccessKeyReference))
+                    request.ProfileId.Length > MaxProfileIdCharacters ||
+                    string.IsNullOrWhiteSpace(request.AccessKeyReference) ||
+                    request.AccessKeyReference.Length > MaxCredentialReferenceCharacters)
                 {
                     response = new IpcResponse(false, "connect", engine.Status, "INVALID_REQUEST");
                     break;
@@ -169,11 +197,15 @@ public sealed class WickedPipeServer(
                 break;
 
             default:
-                response = new IpcResponse(false, request.Command, engine.Status, "UNKNOWN_COMMAND");
+                // Never reflect attacker-controlled command text into the response.
+                response = new IpcResponse(false, "unknown", engine.Status, "UNKNOWN_COMMAND");
                 break;
         }
 
         var bytes = JsonSerializer.SerializeToUtf8Bytes(response, JsonOptions);
+        if (bytes.Length > MaxMessageBytes)
+            throw new InvalidDataException("IPC response exceeds the maximum supported size.");
+
         var responseHeader = new byte[sizeof(int)];
         BinaryPrimitives.WriteInt32LittleEndian(responseHeader, bytes.Length);
         await pipe.WriteAsync(responseHeader, cancellationToken);
