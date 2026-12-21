@@ -35,15 +35,26 @@ public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
         if (!File.Exists(_secretPath))
             throw new InvalidOperationException("The Wicked VPN credential store has not been provisioned.");
 
+        var applicationDirectory = Path.GetDirectoryName(Path.GetDirectoryName(_secretPath)!)!;
         var directory = Path.GetDirectoryName(_secretPath)!;
+        EnsureNotReparsePoint(applicationDirectory);
         EnsureNotReparsePoint(directory);
         EnsureNotReparsePoint(_secretPath);
-        EnsureProtectedDirectory(directory);
-        EnsureProtectedFile(_secretPath);
-        EnsureNotReparsePoint(directory);
-        EnsureNotReparsePoint(_secretPath);
+        VerifyProtectedDirectory(applicationDirectory);
+        VerifyProtectedDirectory(directory);
+        VerifyProtectedFile(_secretPath);
 
-        var encrypted = File.ReadAllBytes(_secretPath);
+        // Share-read prevents concurrent writers while the encrypted blob is read.
+        // ACL and reparse-point checks above fail closed; provisioning remains the
+        // only code path that is allowed to change the vault DACL.
+        byte[] encrypted;
+        using (var stream = new FileStream(_secretPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            if (stream.Length is < 1 or > MaximumSecretBytes + 4096)
+                throw new InvalidDataException("The credential vault file has an invalid size.");
+            encrypted = new byte[checked((int)stream.Length)];
+            stream.ReadExactly(encrypted);
+        }
         if (encrypted.Length is < 1 or > MaximumSecretBytes + 4096)
             throw new InvalidDataException("The credential vault file has an invalid size.");
 
@@ -133,6 +144,57 @@ public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
         var attributes = File.GetAttributes(path);
         if ((attributes & FileAttributes.ReparsePoint) != 0)
             throw new IOException("The credential vault refuses to access a reparse-point path.");
+    }
+
+    private static void VerifyProtectedDirectory(string path)
+    {
+        var security = new DirectoryInfo(path).GetAccessControl(AccessControlSections.Access);
+        VerifyRestrictedDacl(security, isDirectory: true, path);
+    }
+
+    private static void VerifyProtectedFile(string path)
+    {
+        var security = new FileInfo(path).GetAccessControl(AccessControlSections.Access);
+        VerifyRestrictedDacl(security, isDirectory: false, path);
+    }
+
+    private static void VerifyRestrictedDacl(FileSystemSecurity security, bool isDirectory, string path)
+    {
+        if (!security.AreAccessRulesProtected)
+            throw new UnauthorizedAccessException("The credential vault DACL is inheritable.");
+
+        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        var rules = security.GetAccessRules(includeExplicit: true, includeInherited: true, targetType: typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>()
+            .ToArray();
+
+        if (rules.Length != 2)
+            throw new UnauthorizedAccessException("The credential vault DACL contains unexpected access rules.");
+
+        var hasSystem = false;
+        var hasAdministrators = false;
+        foreach (var rule in rules)
+        {
+            if (rule.AccessControlType != AccessControlType.Allow ||
+                rule.FileSystemRights != FileSystemRights.FullControl ||
+                rule.IsInherited ||
+                rule.PropagationFlags != PropagationFlags.None)
+                throw new UnauthorizedAccessException("The credential vault DACL contains an unexpected access rule.");
+
+            if (isDirectory &&
+                rule.InheritanceFlags != (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit))
+                throw new UnauthorizedAccessException("The credential directory DACL has unexpected inheritance flags.");
+            if (!isDirectory && rule.InheritanceFlags != InheritanceFlags.None)
+                throw new UnauthorizedAccessException("The credential file DACL has unexpected inheritance flags.");
+
+            if (rule.IdentityReference.Equals(system)) hasSystem = true;
+            else if (rule.IdentityReference.Equals(administrators)) hasAdministrators = true;
+            else throw new UnauthorizedAccessException("The credential vault DACL grants access to an unexpected principal.");
+        }
+
+        if (!hasSystem || !hasAdministrators)
+            throw new UnauthorizedAccessException("The credential vault DACL is missing a required principal.");
     }
 
     private static void EnsureProtectedDirectory(string path)
