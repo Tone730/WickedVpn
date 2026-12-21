@@ -9,7 +9,8 @@
     "preview": "vite preview --host 127.0.0.1",
     "desktop:dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron .\"",
     "desktop:build": "npm run build && electron-builder --dir",
-    "desktop:dist": "npm run build && electron-builder"
+    "desktop:dist": "npm run build && electron-builder",
+    "test:desktop": "node --test electron/test/*.test.cjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
