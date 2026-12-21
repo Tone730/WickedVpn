@@ -96,24 +96,24 @@ public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
         }
 
         var clear = encoder.GetBytes(accessKey);
-
-        var root = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-        var applicationDirectory = Path.Combine(root, "WickedVPN");
-        var directory = Path.Combine(applicationDirectory, "Secrets");
-        EnsureNotReparsePoint(applicationDirectory);
-        Directory.CreateDirectory(applicationDirectory);
-        EnsureNotReparsePoint(applicationDirectory);
-        EnsureProtectedDirectory(applicationDirectory);
-        EnsureNotReparsePoint(directory);
-        Directory.CreateDirectory(directory);
-        EnsureNotReparsePoint(directory);
-        EnsureProtectedDirectory(directory);
-
-        var path = Path.Combine(directory, "vpnhood-access-key.dpapi");
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         byte[]? encrypted = null;
+        string? temporary = null;
         try
         {
+            var root = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+            var applicationDirectory = Path.Combine(root, "WickedVPN");
+            var directory = Path.Combine(applicationDirectory, "Secrets");
+            EnsureNotReparsePoint(applicationDirectory);
+            Directory.CreateDirectory(applicationDirectory);
+            EnsureNotReparsePoint(applicationDirectory);
+            EnsureProtectedDirectory(applicationDirectory);
+            EnsureNotReparsePoint(directory);
+            Directory.CreateDirectory(directory);
+            EnsureNotReparsePoint(directory);
+            EnsureProtectedDirectory(directory);
+
+            var path = Path.Combine(directory, "vpnhood-access-key.dpapi");
+            temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             EnsureNotReparsePoint(path);
             EnsureNotReparsePoint(temporary);
             encrypted = ProtectedData.Protect(clear, Entropy, DataProtectionScope.LocalMachine);
@@ -126,13 +126,14 @@ public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
             EnsureProtectedFile(temporary);
             EnsureNotReparsePoint(path);
             File.Move(temporary, path, true);
+            temporary = null;
             EnsureProtectedFile(path);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(clear);
             if (encrypted is not null) CryptographicOperations.ZeroMemory(encrypted);
-            if (File.Exists(temporary)) File.Delete(temporary);
+            if (temporary is not null && File.Exists(temporary)) File.Delete(temporary);
         }
     }
 
