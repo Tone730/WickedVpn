@@ -19,7 +19,7 @@ Each request and response is one message:
 1. Four-byte signed 32-bit little-endian payload length.
 2. UTF-8 JSON payload, maximum 16 KiB.
 
-JSON uses web defaults (camelCase property names) with a maximum nesting depth of 8. Connection phase enum values are serialized as camelCase strings (for example, `disconnected`, `connecting`, `connected`, `disconnecting`, and `faulted`). The service applies a 30-second request deadline; connect/disconnect calls may be cancelled when the deadline expires. Command names are limited to 32 characters, profile IDs to 128 characters at the service boundary, and credential references to 128 characters. Serialized responses are also capped at 16 KiB.
+JSON uses web defaults (camelCase property names) with a maximum nesting depth of 8. Connection phase enum values are serialized as camelCase strings (for example, `disconnected`, `connecting`, `connected`, `disconnecting`, and `faulted`). The service applies a 15-second deadline to an idle pipe accept (so a connected client cannot hold the single pipe instance without sending a request) and a 30-second deadline after a client connects; connect/disconnect calls may be cancelled when the request deadline expires. Command names are limited to 32 characters, profile IDs to 128 characters at the service boundary, and credential references to 128 characters. Serialized responses are also capped at 16 KiB.
 
 Request examples:
 
@@ -63,7 +63,7 @@ The prototype provisioning script `scripts/install-service.ps1` configures the a
 
 ## Current hardening status
 
-- Implemented: explicit SID DACL with broad-principal rejection, bounded length-prefixed JSON requests and responses, JSON depth and field-length limits, fixed unknown-command response, per-request timeout, restricted Electron preload API, sender-frame/origin checks.
+- Implemented: explicit SID DACL with broad-principal rejection, bounded length-prefixed JSON requests and responses, JSON depth and field-length limits, fixed unknown-command response, 15-second idle-accept timeout, 30-second per-request timeout, restricted Electron preload API, sender-frame/origin checks.
 - Not yet implemented: per-client rate limiting, integration tests for ACL denial and malformed frames, Windows validation of the DPAPI credential vault, signed production installer, and persistent firewall kill switch.
 
 ## Required IPC abuse-resistance tests
