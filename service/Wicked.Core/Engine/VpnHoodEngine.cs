@@ -18,7 +18,7 @@ public sealed class VpnHoodEngine(
     IAccessKeyProvider accessKeyProvider) : IVpnEngine
 {
     // Fail closed until the service-owned persistent Windows traffic policy is implemented and verified.
-    private const bool KillSwitchEnforcementAvailable = false;
+    private static readonly bool KillSwitchEnforcementAvailable = false;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private VpnHoodClient? _client;
     private WinTunVpnAdapter? _adapter;
