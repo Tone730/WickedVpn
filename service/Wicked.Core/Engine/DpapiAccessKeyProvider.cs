@@ -44,23 +44,24 @@ public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
         VerifyProtectedDirectory(directory);
         VerifyProtectedFile(_secretPath);
 
-        // Share-read prevents concurrent writers while the encrypted blob is read.
-        // ACL and reparse-point checks above fail closed; provisioning remains the
-        // only code path that is allowed to change the vault DACL.
-        byte[] encrypted;
-        using (var stream = new FileStream(_secretPath, FileMode.Open, FileAccess.Read, FileShare.Read))
-        {
-            if (stream.Length is < 1 or > MaximumSecretBytes + 4096)
-                throw new InvalidDataException("The credential vault file has an invalid size.");
-            encrypted = new byte[checked((int)stream.Length)];
-            stream.ReadExactly(encrypted);
-        }
-        if (encrypted.Length is < 1 or > MaximumSecretBytes + 4096)
-            throw new InvalidDataException("The credential vault file has an invalid size.");
-
-        var clear = ProtectedData.Unprotect(encrypted, Entropy, DataProtectionScope.LocalMachine);
+        // Keep both buffers inside one cleanup scope: DPAPI can fail before a
+        // plaintext buffer exists, and file reads can fail after allocation.
+        byte[]? encrypted = null;
+        byte[]? clear = null;
         try
         {
+            using (var stream = new FileStream(_secretPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                if (stream.Length is < 1 or > MaximumSecretBytes + 4096)
+                    throw new InvalidDataException("The credential vault file has an invalid size.");
+                encrypted = new byte[checked((int)stream.Length)];
+                stream.ReadExactly(encrypted);
+            }
+
+            if (encrypted.Length is < 1 or > MaximumSecretBytes + 4096)
+                throw new InvalidDataException("The credential vault file has an invalid size.");
+
+            clear = ProtectedData.Unprotect(encrypted, Entropy, DataProtectionScope.LocalMachine);
             if (clear.Length is < 1 or > MaximumSecretBytes)
                 throw new InvalidDataException("The stored VPN credential has an invalid size.");
             var value = new UTF8Encoding(false, true).GetString(clear);
@@ -70,8 +71,8 @@ public sealed class DpapiAccessKeyProvider : IAccessKeyProvider
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(clear);
-            CryptographicOperations.ZeroMemory(encrypted);
+            if (clear is not null) CryptographicOperations.ZeroMemory(clear);
+            if (encrypted is not null) CryptographicOperations.ZeroMemory(encrypted);
         }
     }
 
