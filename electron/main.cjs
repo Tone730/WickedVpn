@@ -113,12 +113,22 @@ for (const [channel, command, timeout] of [
   ["wicked:tor-start", "tor-start", 15000],
   ["wicked:tor-stop", "tor-stop", 15000],
   ["wicked:tor-status", "tor-status", 10000],
+  ["wicked:warp-connect", "warp-connect", 30000],
+  ["wicked:warp-disconnect", "warp-disconnect", 30000],
+  ["wicked:apps-detect", "apps-detect", 10000],
+  ["wicked:engines-status", "engines-status", 10000],
 ]) {
   ipcMain.handle(channel, async event => {
     assertTrustedFrame(event);
     return requestService({ command }, timeout);
   });
 }
+ipcMain.handle("wicked:tor-start-bridges", async (event, bridges) => {
+  assertTrustedFrame(event);
+  if (typeof bridges !== "string" || bridges.length === 0 || bridges.length > 8192)
+    return { success: false, command: "tor-start-bridges", errorCode: "INVALID_REQUEST" };
+  return requestService({ command: "tor-start-bridges", layerConfig: bridges }, 15000);
+});
 ipcMain.handle("wicked:disconnect", async event => {
   assertTrustedFrame(event);
   return requestService({ command: "disconnect" }, 45000);

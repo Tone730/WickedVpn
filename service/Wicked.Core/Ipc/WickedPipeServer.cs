@@ -377,6 +377,36 @@ public sealed class WickedPipeServer(
                     $"{externalLayers.StopTor()}:0");
                 break;
 
+            case "warp-connect":
+                var warpConnect = await externalLayers.WarpConnectAsync(cancellationToken);
+                response = new IpcResponse(warpConnect == "connected", "warp-connect", engine.Status,
+                    warpConnect == "not-installed" ? "WARP_NOT_INSTALLED" : null, warpConnect);
+                break;
+
+            case "warp-disconnect":
+                var warpDisconnect = await externalLayers.WarpDisconnectAsync(cancellationToken);
+                response = new IpcResponse(warpDisconnect == "disconnected", "warp-disconnect", engine.Status,
+                    warpDisconnect == "not-installed" ? "WARP_NOT_INSTALLED" : null, warpDisconnect);
+                break;
+
+            case "tor-start-bridges":
+                var torBridges = externalLayers.StartTor(request.LayerConfig);
+                response = new IpcResponse(torBridges is "starting" or "ready", "tor-start-bridges",
+                    engine.Status, torBridges == "not-bundled" ? "TOR_NOT_BUNDLED" :
+                    torBridges == "faulted" ? "TOR_BRIDGE_INVALID" : null,
+                    $"{torBridges}:{externalLayers.TorBootstrapPercent}");
+                break;
+
+            case "apps-detect":
+                response = new IpcResponse(true, "apps-detect", engine.Status, null,
+                    ExternalLayers.DetectApps());
+                break;
+
+            case "engines-status":
+                response = new IpcResponse(true, "engines-status", engine.Status, null,
+                    ExternalLayers.EnginesStatus());
+                break;
+
             case "tor-status":
                 response = new IpcResponse(true, "tor-status", engine.Status, null,
                     $"{externalLayers.TorStatus()}:{externalLayers.TorBootstrapPercent}");

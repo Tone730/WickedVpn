@@ -5,10 +5,21 @@ import { FREE_TUNNEL_SOURCES, HARDENING_CHECKS, hardeningScore, t11 } from "../l
 import { DEFAULT_STACK, HIDE_METHODS, LOCAL_ENDPOINTS, TOR_BUNDLE_PLAN, WARP_COMMANDS,
   buildStack, generateDnscryptToml, generateTorrc, parseWarpStatus, t10,
   validateBridgeLine, validateOnionAddress } from "../lib/layers";
+import { BRIDGE_PRESETS, DETECTABLE_APPS, ENGINE_PINS, parseAppsDetect,
+  parseEnginesStatus, parseWarpActionResult, t12, validateBridgeLines } from "../lib/engines";
 
 export function LayersPanel({ lang }: { lang: Lang }) {
   const [stack, setStack] = useState<string[]>(DEFAULT_STACK);
   const [bridge, setBridge] = useState("");
+  const [bridges, setBridges] = useState("");
+  const [detectMsg, setDetectMsg] = useState("");
+  const bridgesCheck = bridges.trim() ? validateBridgeLines(bridges) : null;
+  const layerCallArg = async (fn: string, arg?: string) => {
+    const d = window.wickedDesktop as any;
+    if (!d?.[fn]) { setServiceMsg("Desktop service bridge unavailable — install the EXE."); return null; }
+    try { const r = await d[fn](arg); setServiceMsg(`${r.command}: ${r.detail ?? r.errorCode ?? (r.success ? "ok" : "failed")}`); return r; }
+    catch { setServiceMsg("Service unavailable — is Wicked Core running?"); return null; }
+  };
   const [onion, setOnion] = useState("");
   const [warpOut, setWarpOut] = useState("");
   const [serviceMsg, setServiceMsg] = useState("");
@@ -67,6 +78,42 @@ export function LayersPanel({ lang }: { lang: Lang }) {
     <button onClick={() => layerCall("torStop")}>{t11(lang, "stopTor")}</button>{" "}
     <button onClick={() => layerCall("warpStatus")}>{t11(lang, "checkWarp")}</button>
     {serviceMsg && <p role="status">{serviceMsg}</p>}
+    <h3>{t12(lang, "title")}</h3>
+    <p className="muted">{t12(lang, "honest")}</p>
+    <h4>{t12(lang, "bridges")}</h4>
+    <ul>{BRIDGE_PRESETS.map(b => <li key={b.id}><b>{b.name}</b><br/>
+      <span className="muted">{b.how}</span>{" "}
+      <a href={b.url} target="_blank" rel="noreferrer">Get bridge lines ↗</a></li>)}</ul>
+    <textarea value={bridges} onChange={e => setBridges(e.target.value)} rows={4} cols={60}
+      placeholder={"snowflake 192.0.2.3:80 FINGERPRINT …\nobfs4 1.2.3.4:443 FINGERPRINT cert=… iat-mode=0"}
+      aria-label={t12(lang, "bridges")}/>
+    {bridgesCheck && <p role="status">{bridgesCheck.ok
+      ? `✅ ${bridgesCheck.lines.length} bridge line(s): ${bridgesCheck.transports.join(", ")}`
+      : `⛔ ${bridgesCheck.errors.join("; ")}`}
+      {bridgesCheck.warnings.map(w => <span key={w} className="muted"> ⚠️ {w}</span>)}</p>}
+    <button disabled={!bridgesCheck?.ok}
+      onClick={() => layerCallArg("torStartBridges", bridges)}>{t12(lang, "startBridges")}</button>
+    <h4>WARP</h4>
+    <button onClick={async () => { const r = await layerCallArg("warpConnect");
+      if (r?.detail) setDetectMsg(parseWarpActionResult(r.detail).note); }}>{t12(lang, "warpConnect")}</button>{" "}
+    <button onClick={async () => { const r = await layerCallArg("warpDisconnect");
+      if (r?.detail) setDetectMsg(parseWarpActionResult(r.detail).note); }}>{t12(lang, "warpDisconnect")}</button>
+    <h4>Psiphon / Lantern</h4>
+    <ul>{DETECTABLE_APPS.map(a => <li key={a.id}><b>{a.name}</b><br/>
+      <span className="muted">{a.note}</span>{" "}
+      <a href={a.url} target="_blank" rel="noreferrer">Official page ↗</a></li>)}</ul>
+    <button onClick={async () => { const r = await layerCallArg("appsDetect");
+      if (r?.detail) setDetectMsg(parseAppsDetect(r.detail)
+        .map(a => `${a.id}: ${a.installed ? "installed (official app)" : "not found in fixed paths"}`).join(" · ")); }}>
+      {t12(lang, "detectApps")}</button>
+    <h4>{t12(lang, "engines")}</h4>
+    <ul>{ENGINE_PINS.map(e => <li key={e.id}><b>{e.name}</b> {e.version} · {e.license}
+      {" · SOCKS 127.0.0.1:"}{e.socksPort}<br/><span className="muted">{e.configKind}. {e.note}</span></li>)}</ul>
+    <button onClick={async () => { const r = await layerCallArg("enginesStatus");
+      if (r?.detail) setDetectMsg(parseEnginesStatus(r.detail)
+        .map(e => `${e.id}: ${e.bundled ? "bundled" : "missing (re-paste workflow + reinstall)"}`).join(" · ")); }}>
+      {t12(lang, "checkEngines")}</button>
+    {detectMsg && <p role="status">{detectMsg}</p>}
     <h3>{t11(lang, "sources")}</h3>
     <ul>{FREE_TUNNEL_SOURCES.map(s => <li key={s.id}><b>{s.name}</b> — {s.kind}
       {" · "}{s.sellable ? t11(lang, "sellable") : t11(lang, "ownUse")}
