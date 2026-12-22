@@ -1,10 +1,48 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Wicked VPN Admin</title>
-<style>body{font-family:system-ui;background:#0b0f14;color:#e8eef4;padding:24px}input,button{padding:10px;border-radius:8px}pre{background:#141b24;padding:16px;border-radius:12px}</style></head>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wicked VPN Admin</title>
+<style>body{font-family:system-ui;background:#0b0f14;color:#e8eef4;padding:20px}input,button,select{padding:8px;border-radius:8px;margin:2px}button{cursor:pointer}table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid #26313d;padding:8px;text-align:left}.badge{padding:2px 8px;border-radius:99px;background:#1c2836}.pending{color:#ffd166}.active{color:#7bf1a8}.denied,.suspended,.expired{color:#ff8fa3}pre{background:#141b24;padding:12px;border-radius:12px;overflow:auto}</style></head>
 <body><h1>Wicked VPN Admin</h1>
-<p>Token stays in this tab only (never saved). Backend must have ADMIN_TOKEN set.</p>
-<input id="url" placeholder="Backend URL https://..." size="40">
+<p>Token stays in this tab only (never saved). Backend must have <code>ADMIN_TOKEN</code> set. Account numbers are never shown — users are hash-prefix ids. Storage is in-memory until a database is attached (resets on restart).</p>
+<input id="url" placeholder="Backend URL https://..." size="36">
 <input id="tok" type="password" placeholder="Admin token">
-<button onclick="load()">Load stats</button><pre id="out">—</pre>
-<script>async function load(){const u=document.getElementById('url').value.replace(/\/$/,'');
-const r=await fetch(u+'/admin/stats',{headers:{'x-admin-token':document.getElementById('tok').value}});
-document.getElementById('out').textContent=JSON.stringify(await r.json(),null,2);}</script></body></html>
+<button onclick="loadAll()">Load users</button>
+<select id="fstatus"><option value="">All statuses</option><option>pending</option><option>active</option><option>denied</option><option>suspended</option><option>expired</option></select>
+<select id="fplan"><option value="">All plans</option><option>none</option><option>free</option><option>basic</option><option>pro</option></select>
+<input id="q" placeholder="Search id / note">
+<button onclick="loadAll()">Filter</button>
+<div><b>Bulk (filtered):</b>
+<button onclick="bulk('approve')">Approve all</button><button onclick="bulk('deny')">Deny all</button>
+<button onclick="bulk('grant-free')">Grant free</button><button onclick="bulk('start-trial')">Start 7d Pro trial</button></div>
+<p id="stats">—</p>
+<table><thead><tr><th>User</th><th>Status</th><th>Plan</th><th>Devices</th><th>Trial / expiry</th><th>Created</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table>
+<h3>Admin log</h3><pre id="log">—</pre>
+<script>
+const $=id=>document.getElementById(id);
+const base=()=>$('url').value.replace(/\/$/,'');
+const hdr=()=>({'x-admin-token':$('tok').value,'content-type':'application/json'});
+const fmt=t=>t?new Date(t).toLocaleDateString():'—';
+async function api(path,opts){const r=await fetch(base()+path,{headers:hdr(),...opts});return r.json();}
+async function loadAll(){
+  const qs=new URLSearchParams(); if($('fstatus').value)qs.set('status',$('fstatus').value);
+  if($('fplan').value)qs.set('plan',$('fplan').value); if($('q').value)qs.set('q',$('q').value);
+  const [stats,data,log]=await Promise.all([api('/admin/stats'),api('/admin/users?'+qs),api('/admin/log')]);
+  $('stats').textContent=stats.ok?`Accounts ${stats.accounts} · devices ${stats.devices} · by plan ${JSON.stringify(stats.byPlan)} · showing ${data.count}`:(stats.error||'Error');
+  $('rows').innerHTML=(data.users||[]).map(u=>`<tr><td><code>${u.id}</code>${u.note?`<br><small>${u.note.replace(/</g,'&lt;')}</small>`:''}</td>
+  <td><span class="badge ${u.access}">${u.access}</span></td><td>${u.plan}${u.trialPlan?' (trial)':''}</td>
+  <td>${u.devices}/${u.deviceLimit}</td><td>${u.trialEndsAt?'trial→'+fmt(u.trialEndsAt):fmt(u.planExpiresAt)}</td><td>${fmt(u.createdAt)}</td>
+  <td>${['approve','deny','suspend','grant-free','revoke'].map(a=>`<button onclick="act('${u.id}','${a}')">${a}</button>`).join('')}
+  <button onclick="plan('${u.id}')">Set plan…</button><button onclick="trial('${u.id}')">Trial…</button>
+  <button onclick="act('${u.id}','extend',{days:30})">+30d</button>
+  <button onclick="note('${u.id}')">Note</button><button onclick="act('${u.id}','remove-devices')">Clear devices</button>
+  <button onclick="del('${u.id}')">Delete</button></td></tr>`).join('')||'<tr><td colspan="7">No users</td></tr>';
+  $('log').textContent=(log.log||[]).map(l=>`${new Date(l.at).toLocaleString()} ${l.action} ${l.userId} ${l.detail}`).join('\n')||'—';
+}
+async function act(id,action,extra={}){const r=await api('/admin/action',{method:'POST',body:JSON.stringify({userId:id,action,...extra})});if(!r.ok)alert(r.error);loadAll();}
+async function bulk(action){if(!confirm(action+' all filtered users?'))return;
+  const filter={};if($('fstatus').value)filter.status=$('fstatus').value;if($('fplan').value)filter.plan=$('fplan').value;
+  const r=await api('/admin/bulk',{method:'POST',body:JSON.stringify({action,filter})});alert(r.ok?`Affected ${r.affected}`:r.error);loadAll();}
+function plan(id){const p=prompt('Plan: free / basic / pro / none','pro');if(!p)return;const d=prompt('Days (blank = no expiry)','30');act(id,'set-plan',{plan:p.trim(),days:Number(d)||0});}
+function trial(id){const d=prompt('Trial days','7');if(d)act(id,'start-trial',{plan:'pro',days:Number(d)});}
+function note(id){const n=prompt('Admin note');if(n!==null)act(id,'set-note',{note:n});}
+function del(id){if(confirm('Delete user '+id+' permanently?'))act(id,'delete');}
+</script></body></html>
