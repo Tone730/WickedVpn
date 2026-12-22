@@ -14,4 +14,4 @@ test("backup strips secrets, import validates",()=>{
 test("ledger, still-needed, wiring, version",()=>{
  assert.equal(RELEASE_LEDGER[0].v,"0.5.1"); assert.ok(STILL_NEEDED.length>=5);
  assert.ok(readFileSync("src/app/App.tsx","utf8").includes("<MilestonePanel"));
- assert.equal(JSON.parse(readFileSync("package.json","utf8")).version,"0.5.1");});
+ assert.equal(JSON.parse(readFileSync("package.json","utf8")).version,"0.5.2");});

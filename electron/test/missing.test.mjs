@@ -23,4 +23,4 @@ test("history privacy + cap, tray, formats, wiring",()=>{
  assert.equal(trayActions(true)[0].id,"disconnect");
  assert.equal(formatDuration(3661),"1h 1m"); assert.equal(formatBytes(1536),"1.5 KB");
  assert.ok(readFileSync("src/app/App.tsx","utf8").includes("<MissingPanel"));
- assert.equal(JSON.parse(readFileSync("package.json","utf8")).version,"0.5.1");});
+ assert.equal(JSON.parse(readFileSync("package.json","utf8")).version,"0.5.2");});
