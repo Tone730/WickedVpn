@@ -83,7 +83,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.4.3",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.4.4",
     accounts: store.accounts.size, directorySample: true,
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -261,14 +261,14 @@ export function serializeStore(store){
     accounts:[...store.accounts.entries()].map(([h,a])=>{ const {lastSeenAt, ...rest}=a; return [h,{...rest,deviceIds:[...(a.deviceIds??[])].map(d=>String(d).startsWith("h:")?d:hashDeviceId(d))}]; }),
     adminLog: store.adminLog??[], servers: store.servers??[], usageTotals: store.usageTotals??null,
     settings: store.settings??{}, outbox: store.outbox??[], peers: store.peers??[], peerRemovals: store.peerRemovals??[],
-    securityEvents: store.securityEvents??[], securityAlerts: store.securityAlerts??[], lockouts: store.lockouts??{}, groups: store.groups??[], invites: store.invites??[], tickets: store.tickets??[], paymentEvents: store.paymentEvents??[], portForwards: store.portForwards??[], pfRemovals: store.pfRemovals??[], legalRequests: store.legalRequests??[] });
+    securityEvents: store.securityEvents??[], securityAlerts: store.securityAlerts??[], lockouts: store.lockouts??{}, groups: store.groups??[], invites: store.invites??[], tickets: store.tickets??[], paymentEvents: store.paymentEvents??[], portForwards: store.portForwards??[], pfRemovals: store.pfRemovals??[], legalRequests: store.legalRequests??[], dedicatedTokens: store.dedicatedTokens??[] });
 }
 export function deserializeStore(json){
   const d = typeof json==="string" ? JSON.parse(json) : json;
   const store = createStore(); store.created=d.created||0; store.referrals=d.referrals||0;
   for(const [h,a] of d.accounts??[]){ const {lastSeenAt, ...rest}=a;
     store.accounts.set(h,{...rest,deviceIds:new Set((a.deviceIds??[]).map(x=>String(x).startsWith("h:")?x:hashDeviceId(x)))}); }
-  store.adminLog=d.adminLog??[]; store.servers=d.servers??[];
+  store.adminLog=d.adminLog??[]; store.servers=d.servers??[]; store.dedicatedTokens=d.dedicatedTokens??[];
   // Migrate old per-event usage history into aggregates, then drop the history.
   store.usageTotals=d.usageTotals??null;
   if(!store.usageTotals && Array.isArray(d.usage)){ store.usageTotals={bytesIn:0,bytesOut:0,byServer:{}};
@@ -300,6 +300,55 @@ export function logCsv(store){
   for(const l of store.adminLog??[]) rows.push([new Date(l.at).toISOString(),l.action,l.userId,l.detail]);
   return rows.map(r=>r.map(csvCell).join(",")).join("\n")+"\n";
 }
+// Task categories (v0.4.4, CyberGhost-inspired, original): streaming/gaming/
+// torrenting/owner-operated server lists. Labels never guarantee unblocking;
+// torrenting requires explicit p2pAllowed; owner-operated = John's own kit.
+export const SERVER_CATEGORIES=["general","streaming","gaming","torrenting","owner-operated"];
+export function sanitizeServerCategories(raw){
+  const out=[...new Set((Array.isArray(raw)?raw:[]).filter(c=>SERVER_CATEGORIES.includes(c)))];
+  return out.length?out:["general"];
+}
+export function serverCategories(srv){
+  const cats=new Set(sanitizeServerCategories(srv?.categories));
+  if(srv?.p2pAllowed)cats.add("torrenting");
+  if(srv?.ownerOperated||srv?.kind==="own")cats.add("owner-operated");
+  if((srv?.streamingFor??[]).length)cats.add("streaming");
+  return [...cats];
+}
+// Token-based anonymous dedicated IP: admin issues one-time token for a
+// dedicated server; redeem deletes the token record (no token-account link
+// persists). Only the hash is stored; raw token shown once at creation.
+export function adminCreateDedicatedToken(store,{serverId,dedicatedIp,days}={}){
+  const srv=(store.servers??[]).find(x=>x.id===serverId);
+  if(!srv)return{ok:false,error:"Server not found — dedicated IP needs a real server."};
+  const alphabet="ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const part=()=>[...randomBytes(4)].map(b=>alphabet[b%alphabet.length]).join("");
+  const token=`WKD-${part()}-${part()}-${part()}`;
+  store.dedicatedTokens??=[];
+  store.dedicatedTokens.push({hash:createHash("sha256").update(token).digest("hex"),serverId,dedicatedIp:/^(\d{1,3}\.){3}\d{1,3}$/.test(String(dedicatedIp||""))?dedicatedIp:null,
+    days:Math.min(365,Math.max(1,Number(days)||30)),createdDay:Math.floor(Date.now()/864e5)*864e5});
+  logAdmin(store,"dedicated-token-create",serverId,"");
+  return{ok:true,token,serverId,note:"Shown once. Give it to the buyer; redeeming deletes this token record."};
+}
+export function redeemDedicatedToken(store,number,token,now=Date.now()){
+  const v=verifyAccount(store,number); if(!v.ok)return v;
+  if(v.access!=="active")return{ok:false,error:"Account must be active/approved to redeem."};
+  const hash=createHash("sha256").update(String(token||"").trim().toUpperCase()).digest("hex");
+  const idx=(store.dedicatedTokens??[]).findIndex(t=>t.hash===hash);
+  if(idx<0)return{ok:false,error:"Token invalid or already redeemed."};
+  const [rec]=store.dedicatedTokens.splice(idx,1); // token record deleted on redeem
+  const [acctHash,acct]=findAcct(store,number);
+  acct.dedicated={serverId:rec.serverId,dedicatedIp:rec.dedicatedIp,until:now+rec.days*864e5};
+  acct.accessEpoch=(acct.accessEpoch??0)+1;
+  return{ok:true,dedicated:acct.dedicated,note:"Token deleted. Dedicated server assigned until expiry."};
+}
+export function adminDedicated(store,now=Date.now()){
+  const assigned=[];
+  for(const [hash,acct] of store.accounts) if(acct.dedicated)
+    assigned.push({userId:userIdOf(hash),...acct.dedicated,active:acct.dedicated.until>now});
+  return{ok:true,unredeemedTokens:(store.dedicatedTokens??[]).length,assigned,
+    note:"Token hashes only; redeemed tokens are deleted, never linked."};
+}
 // Server management in admin (real directory replaces sample when servers exist)
 export function adminServers(store){ return { ok:true, servers: store.servers??[],
   note:(store.servers?.length?"Real directory live.":"No real servers yet — sample directory shown to clients.") }; }
@@ -316,6 +365,9 @@ export function adminServerAction(store, action, s={}){
       dns:Array.isArray(s.dns)?s.dns.filter(d=>/^(\d{1,3}\.){3}\d{1,3}$/.test(d)).slice(0,3):null,
       tunnelSubnet:/^(\d{1,3}\.){3}0\/24$/.test(String(s.tunnelSubnet||""))?s.tunnelSubnet:"10.8.0.0/24",
       mtu:Math.min(1420,Math.max(1280,Number(s.mtu)||1420)), wanIface:/^[A-Za-z0-9_.-]{1,16}$/.test(String(s.wanIface||""))?s.wanIface:"eth0",
+      categories:sanitizeServerCategories(s.categories),p2pAllowed:s.p2pAllowed===true,
+      ownerOperated:s.ownerOperated===true||s.kind==="own",
+      streamingFor:Array.isArray(s.streamingFor)?s.streamingFor.filter(x=>/^[A-Za-z0-9 +.-]{1,40}$/.test(String(x))).map(String).slice(0,10):[],
       enabled:s.enabled!==false,sample:false,addedAt:Date.now()};
     store.servers.push(srv); logAdmin(store,"server-add",id,srv.city); return {ok:true,server:srv};
   }
@@ -936,14 +988,21 @@ export function serverScore(srv, now = Date.now()){
   const h = srv.health ?? { loadPct:50, peers:0, latencyMs:100 };
   return h.loadPct + Math.min(30,h.peers) + Math.min(50,(h.latencyMs||100)/4) + (st==="degraded"?40:0) + (st==="unknown"?20:0);
 }
-export function pickServer(store, { country, city, kind } = {}, now = Date.now()){
+export function pickServer(store, { country, city, kind, category } = {}, now = Date.now()){
   let pool = (store.servers??[]).filter(s=>s.enabled);
   if(country) pool = pool.filter(s=>s.country.toLowerCase()===String(country).toLowerCase());
   if(city) pool = pool.filter(s=>s.city.toLowerCase()===String(city).toLowerCase());
   if(kind) pool = pool.filter(s=>s.kind===kind);
-  const ranked = pool.map(s=>({server:s,status:serverStatus(s,now),score:serverScore(s,now)}))
+  if(category){ if(!SERVER_CATEGORIES.includes(category)) return {ok:false,error:"Unknown category."};
+    pool = pool.filter(s=>serverCategories(s).includes(category)); }
+  const catScore=s=>{const base=serverScore(s,now);if(base===Infinity||!category)return base;
+    const h=s.health??{loadPct:50,latencyMs:100};
+    return category==="gaming"?(h.latencyMs||100)*0.5+h.loadPct*0.3
+      :category==="streaming"?h.loadPct*1.5+(h.latencyMs||100)*0.1
+      :category==="torrenting"?h.loadPct+(s.p2pAllowed?0:1000):base;};
+  const ranked = pool.map(s=>({server:s,status:serverStatus(s,now),score:catScore(s)}))
     .filter(r=>r.score!==Infinity).sort((a,b)=>a.score-b.score);
-  if(!ranked.length) return { ok:false, error:"No healthy server available for that location.", sample:!(store.servers??[]).length };
+  if(!ranked.length) return { ok:false, error:category?`No healthy ${category} server available — tag a real server in Admin or pick general.`:"No healthy server available for that location.", sample:!(store.servers??[]).length };
   const best = ranked[0];
   return { ok:true, server:{...best.server,health:best.server.health??null}, status:best.status, score:Math.round(best.score),
     alternatives:ranked.slice(1,4).map(r=>({id:r.server.id,city:r.server.city,country:r.server.country,status:r.status,score:Math.round(r.score)})) };
@@ -1131,7 +1190,7 @@ export function adminPortForwards(store, now = Date.now()){
 // allocate tunnel IP + register peer -> return ready client config.
 // Client generates its keypair locally; only the public key reaches us.
 export function requestConnection(store, number, deviceId, opts = {}){
-  const { serverId, country, city, kind, clientPublicKey, pathMtu, portForward, env = {}, now = Date.now() } = opts;
+  const { serverId, country, city, kind, category, clientPublicKey, pathMtu, portForward, env = {}, now = Date.now() } = opts;
   const v = verifyAccount(store, number); if (!v.ok) return v;
   const acct = store.accounts.get(hashAccount(number));
   const acc = accessState(acct, now, store);
@@ -1148,7 +1207,7 @@ export function requestConnection(store, number, deviceId, opts = {}){
     const st = serverStatus(server, now);
     if (st === "down" || st === "stale") return { ok:false, error:`Server is ${st} — pick another location.`, status:st };
   } else {
-    const pick = pickServer(store, { country, city, kind }, now);
+    const pick = pickServer(store, { country, city, kind, category }, now);
     if (!pick.ok) return { ok:false, error: pick.error + " No real server yet — use your home server config until John provisions one.", sample: pick.sample };
     server = pick.server;
   }
@@ -1213,7 +1272,7 @@ export const DATA_INVENTORY = [
 ];
 export function transparencyReport(store, now = Date.now()){
   pruneStore(store, now);
-  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.4.3",
+  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.4.4",
     claim:"No activity logs: no traffic, destinations, DNS queries, source IPs, or connection timestamps are collected. This is a design statement, not yet an independent audit.",
     audited:false, ramOnlyServers:"required for production servers (server/ram-only/check.sh); no production server exists yet",
     accounts:store.accounts.size, legalRequestsReceived:store.legalRequests?.length ?? 0,

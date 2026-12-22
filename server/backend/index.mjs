@@ -1,7 +1,7 @@
 // Zero-dependency HTTP server. DATA_FILE=/path/data.json persists grants across restarts.
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
-import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup, verifyStripeWebhook, verifyPayPalWebhook, handlePaymentEvent, adminPayments, reportServerHealth, adminHealth, pickServer, createTicket, userTickets, replyTicket, adminTickets, adminTicketAction, requestConnection, userPortForward, releasePortForward, portForwardSyncPlan, adminPortForwards, hashAccount, transparencyReport, warrantCanary, recordLegalRequest, rejectPersonalFields } from "./core.mjs";
+import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup, verifyStripeWebhook, verifyPayPalWebhook, handlePaymentEvent, adminPayments, reportServerHealth, adminHealth, pickServer, createTicket, userTickets, replyTicket, adminTickets, adminTicketAction, requestConnection, userPortForward, releasePortForward, portForwardSyncPlan, adminPortForwards, hashAccount, transparencyReport, warrantCanary, recordLegalRequest, rejectPersonalFields, adminCreateDedicatedToken, redeemDedicatedToken, adminDedicated } from "./core.mjs";
 import { sendSmtp } from "./smtp.mjs";
 let store = createStore();
 const dataFile = process.env.DATA_FILE;
@@ -52,7 +52,7 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (req.method === "GET" && url.pathname === "/health") return send(res,200,health(store));
   if (req.method === "GET" && url.pathname === "/directory") return send(res,200,directoryOf(store));
-  if (req.method === "GET" && url.pathname === "/directory/best") { const r=pickServer(store,{country:url.searchParams.get("country")||undefined,city:url.searchParams.get("city")||undefined,kind:url.searchParams.get("kind")||undefined}); return send(res,r.ok?200:404,r); }
+  if (req.method === "GET" && url.pathname === "/directory/best") { const r=pickServer(store,{country:url.searchParams.get("country")||undefined,city:url.searchParams.get("city")||undefined,kind:url.searchParams.get("kind")||undefined,category:url.searchParams.get("category")||undefined}); return send(res,r.ok?200:404,r); }
   if (req.method === "GET" && url.pathname === "/access/public-key") return send(res,200,accessPublicKey(store,process.env));
   if (req.method === "GET" && url.pathname === "/transparency") return send(res,200,transparencyReport(store));
   if (req.method === "GET" && url.pathname === "/warrant-canary") return send(res,200,warrantCanary(process.env));
@@ -83,11 +83,12 @@ const server = createServer(async (req, res) => {
     if (url.pathname === "/admin/tickets") return send(res,200,adminTickets(store,{status:url.searchParams.get("status")||undefined}));
     if (url.pathname === "/admin/payments") return send(res,200,adminPayments(store));
     if (url.pathname === "/admin/health") return send(res,200,adminHealth(store));
+    if (url.pathname === "/admin/dedicated") return send(res,200,adminDedicated(store));
     if (url.pathname === "/admin/log") return send(res,200,adminLog(store));
     if (url.pathname === "/admin/log.csv") return send(res,200,logCsv(store),"text/csv");
     return send(res,404,{ok:false,error:"Not found."});
   }
-  const posts=["/account","/account/verify","/account/device","/account/device/remove","/account/referral","/account/access-token","/account/access/verify","/admin/plan","/admin/action","/admin/bulk","/admin/server","/admin/usage","/admin/settings","/admin/peers","/admin/peer-sync","/admin/security/ack","/admin/security/ack-all","/admin/security/unlock","/admin/group","/admin/invite","/admin/invite/revoke","/account/invite/redeem","/admin/backup/restore","/admin/alerts/test","/admin/outbox/flush","/webhooks/stripe","/webhooks/paypal","/support/ticket","/support/tickets","/support/reply","/admin/ticket","/admin/server-health","/account/connect","/account/port-forward","/account/port-forward/release","/admin/port-forward-sync","/admin/legal-request"];
+  const posts=["/account","/account/verify","/account/device","/account/device/remove","/account/referral","/account/access-token","/account/access/verify","/admin/plan","/admin/action","/admin/bulk","/admin/server","/admin/usage","/admin/settings","/admin/peers","/admin/peer-sync","/admin/security/ack","/admin/security/ack-all","/admin/security/unlock","/admin/group","/admin/invite","/admin/invite/revoke","/account/invite/redeem","/admin/backup/restore","/admin/alerts/test","/admin/outbox/flush","/webhooks/stripe","/webhooks/paypal","/support/ticket","/support/tickets","/support/reply","/admin/ticket","/admin/server-health","/account/connect","/account/port-forward","/account/port-forward/release","/admin/port-forward-sync","/admin/legal-request","/admin/dedicated-token","/account/dedicated-token"];
   if (req.method === "POST" && posts.includes(url.pathname)) {
     let raw=""; const maxBody = url.pathname==="/admin/backup/restore" ? 5_000_000 : url.pathname.startsWith("/webhooks/") ? 262144 : 8192; req.on("data",c=>{raw+=c; if(raw.length>maxBody) req.destroy();});
     req.on("end",async ()=>{
@@ -112,7 +113,7 @@ const server = createServer(async (req, res) => {
       if (url.pathname === "/support/ticket") result=createTicket(store,body.accountNumber,body.subject,body.message);
       else if (url.pathname === "/support/tickets") result=userTickets(store,body.accountNumber);
       else if (url.pathname === "/support/reply") result=replyTicket(store,body.accountNumber,body.ticketId,body.message);
-      else if (url.pathname === "/account/connect") result=requestConnection(store,body.accountNumber,body.deviceId,{serverId:body.serverId,country:body.country,city:body.city,kind:body.kind,clientPublicKey:body.clientPublicKey,pathMtu:body.pathMtu,portForward:body.portForward,env:process.env});
+      else if (url.pathname === "/account/connect") result=requestConnection(store,body.accountNumber,body.deviceId,{serverId:body.serverId,country:body.country,city:body.city,kind:body.kind,category:body.category,clientPublicKey:body.clientPublicKey,pathMtu:body.pathMtu,portForward:body.portForward,env:process.env});
       else if (url.pathname === "/account/port-forward") result=userPortForward(store,body.accountNumber,body);
       else if (url.pathname === "/account/port-forward/release"){ const v=verifyAccount(store,body.accountNumber); result=v.ok?releasePortForward(store,hashAccount(body.accountNumber).slice(0,12),body.id):v; }
       else if (url.pathname === "/account/access-token") result=issueAccessToken(store,body.accountNumber,body.deviceId,{env:process.env});
@@ -121,6 +122,7 @@ const server = createServer(async (req, res) => {
       else if (url.pathname === "/account/device/remove") result=removeDevice(store,body.accountNumber,body.deviceId);
       else if (url.pathname === "/account/referral") result=body.code?applyReferral(store,body.accountNumber,body.code):(verifyAccount(store,body.accountNumber).ok?{ok:true,code:referralCode(body.accountNumber)}:verifyAccount(store,body.accountNumber));
       else if (url.pathname === "/account/invite/redeem") result=redeemInvite(store,body.accountNumber,body.code);
+      else if (url.pathname === "/account/dedicated-token") result=redeemDedicatedToken(store,body.accountNumber,body.token);
       else if (url.pathname.startsWith("/admin/")) {
         if(!(await adminGate(req,res,true,url.pathname==="/admin/backup/restore"))) return;
         if (url.pathname === "/admin/group") result=adminGroupAction(store,body.action,body.group||body);
@@ -143,6 +145,7 @@ const server = createServer(async (req, res) => {
         else if (url.pathname === "/admin/server-health") result=reportServerHealth(store,body.serverId,body);
         else if (url.pathname === "/admin/port-forward-sync") result=portForwardSyncPlan(store,body.serverId);
         else if (url.pathname === "/admin/legal-request") result=recordLegalRequest(store,body);
+        else if (url.pathname === "/admin/dedicated-token") result=adminCreateDedicatedToken(store,body);
         else result=adminBulk(store,body.action,body.filter||{},body);
       }
       else result=verifyAccount(store,body.accountNumber);
