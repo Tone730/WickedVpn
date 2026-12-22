@@ -1,7 +1,7 @@
 {
   "name": "wicked-vpn",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "WICKED VPN - secure WireGuard VPN client (development build)",
   "author": "Tone730",
   "type": "module",
@@ -16,18 +16,20 @@
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
+    "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@types/qrcode": "^1.5.5",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
-    "typescript": "^5.7.3",
-    "vite": "^6.0.7",
     "concurrently": "^9.1.2",
     "electron": "^35.1.5",
     "electron-builder": "^26.0.12",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7",
     "wait-on": "^8.0.3"
   },
   "main": "electron/main.cjs",

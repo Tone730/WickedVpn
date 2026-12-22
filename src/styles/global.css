@@ -39,3 +39,20 @@ button:disabled{cursor:not-allowed}
  .security-card span{margin-left:32px}
  .disclaimer{align-items:flex-start;text-align:center;line-height:1.6}
 }
+/* v0.2.2 themes + accessibility */
+.skip-link{position:absolute;left:-9999px;top:0;background:#a5ff65;color:#10190d;padding:10px 16px;z-index:99;font-weight:700}
+.skip-link:focus{left:8px;top:8px}
+html[data-theme="light"]{color:#17211a}
+html[data-theme="light"] body{background:#eef3ee;color:#17211a}
+html[data-theme="light"] .side,html[data-theme="light"] header{background:#f7faf7}
+html[data-theme="light"] .connect,html[data-theme="light"] .location,html[data-theme="light"] .metric,html[data-theme="light"] .privacy,html[data-theme="light"] .panel,html[data-theme="light"] .module{background:#ffffff;border-color:#cfdccf}
+html[data-theme="light"] .heading p,html[data-theme="light"] .module-title p,html[data-theme="light"] .setting-row small{color:#4c5a4f}
+html[data-theme="light"] .searchbox,html[data-theme="light"] .module select,html[data-theme="light"] .form-grid input,html[data-theme="light"] .form-grid select,html[data-theme="light"] .setting-row select{background:#fff;color:#17211a;border-color:#b9c9ba}
+html[data-theme="light"] .searchbox input{color:#17211a}
+html[data-theme="light"] .nav{color:#3d4a40}html[data-theme="light"] .nav.active{background:#dff2d2;color:#1d4d0d}
+html[data-theme="light"] .connect h2,html[data-theme="light"] .module-title h2,html[data-theme="light"] .setting-row b,html[data-theme="light"] .security-card b{color:#17211a}
+html[data-theme="contrast"]{--green:#00ff88;--line:#ffffff;--muted:#ffffff;color:#fff}
+html[data-theme="contrast"] body{background:#000}
+html[data-theme="contrast"] .side,html[data-theme="contrast"] .connect,html[data-theme="contrast"] .module,html[data-theme="contrast"] .panel{background:#000;border-color:#fff}
+html[data-theme="contrast"] p,html[data-theme="contrast"] small,html[data-theme="contrast"] .nav{color:#fff}
+@media(forced-colors:active){:where(button,input,select):focus-visible{outline:3px solid Highlight}}
