@@ -1,4 +1,5 @@
 const MAX_FRAME = 16 * 1024;
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
 function encodeFrame(value) {
   const payload = Buffer.from(JSON.stringify(value), "utf8");
@@ -20,7 +21,7 @@ function decodeFrame(frame) {
   }
   let value;
   try {
-    value = JSON.parse(frame.subarray(4).toString("utf8"));
+    value = JSON.parse(utf8Decoder.decode(frame.subarray(4)));
   } catch {
     throw new Error("INVALID_SERVICE_RESPONSE");
   }
