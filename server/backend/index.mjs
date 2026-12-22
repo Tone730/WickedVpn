@@ -1,7 +1,7 @@
 // Zero-dependency HTTP server. DATA_FILE=/path/data.json persists grants across restarts.
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
-import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup } from "./core.mjs";
+import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup, verifyStripeWebhook, verifyPayPalWebhook, handlePaymentEvent, adminPayments, reportServerHealth, adminHealth, pickServer, createTicket, userTickets, replyTicket, adminTickets, adminTicketAction } from "./core.mjs";
 import { sendSmtp } from "./smtp.mjs";
 let store = createStore();
 const dataFile = process.env.DATA_FILE;
@@ -11,7 +11,7 @@ function save(){ if(!dataFile) return; try{ writeFileSync(dataFile+".tmp",serial
 const allow = makeRateLimiter(); const port = Number(process.env.PORT || 8080);
 function send(res, code, body, type="application/json") {
   res.writeHead(code, { "content-type": type, "access-control-allow-origin": "*",
-    "access-control-allow-headers": "content-type, x-admin-token, x-admin-otp, authorization",
+    "access-control-allow-headers": "content-type, x-admin-token, x-admin-otp, authorization, stripe-signature",
     "access-control-allow-methods": "GET,POST,OPTIONS" });
   res.end(type==="application/json" ? JSON.stringify(body) : body);
 }
@@ -52,6 +52,7 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (req.method === "GET" && url.pathname === "/health") return send(res,200,health(store));
   if (req.method === "GET" && url.pathname === "/directory") return send(res,200,directoryOf(store));
+  if (req.method === "GET" && url.pathname === "/directory/best") { const r=pickServer(store,{country:url.searchParams.get("country")||undefined,city:url.searchParams.get("city")||undefined,kind:url.searchParams.get("kind")||undefined}); return send(res,r.ok?200:404,r); }
   if (req.method === "GET" && url.pathname === "/access/public-key") return send(res,200,accessPublicKey(store,process.env));
   if (req.method === "GET" && url.pathname === "/plans") return send(res,200,{ok:true,payments:"not-open",plans:Object.values(PLANS),note:"Planned pricing — nobody is charged until checkout + real locations are live."});
   if (req.method === "GET" && url.pathname === "/metrics") {
@@ -76,18 +77,38 @@ const server = createServer(async (req, res) => {
     if (url.pathname === "/admin/security") return send(res,200,securityFeed(store,{unackOnly:url.searchParams.get("unack")==="1"}));
     if (url.pathname === "/admin/users") return send(res,200,adminListUsers(store,{status:url.searchParams.get("status")||undefined,plan:url.searchParams.get("plan")||undefined,q:url.searchParams.get("q")||undefined}));
     if (url.pathname === "/admin/users.csv") return send(res,200,usersCsv(store,{status:url.searchParams.get("status")||undefined,plan:url.searchParams.get("plan")||undefined,q:url.searchParams.get("q")||undefined}),"text/csv");
+    if (url.pathname === "/admin/tickets") return send(res,200,adminTickets(store,{status:url.searchParams.get("status")||undefined}));
+    if (url.pathname === "/admin/payments") return send(res,200,adminPayments(store));
+    if (url.pathname === "/admin/health") return send(res,200,adminHealth(store));
     if (url.pathname === "/admin/log") return send(res,200,adminLog(store));
     if (url.pathname === "/admin/log.csv") return send(res,200,logCsv(store),"text/csv");
     return send(res,404,{ok:false,error:"Not found."});
   }
-  const posts=["/account","/account/verify","/account/device","/account/device/remove","/account/referral","/account/access-token","/account/access/verify","/admin/plan","/admin/action","/admin/bulk","/admin/server","/admin/usage","/admin/settings","/admin/peers","/admin/peer-sync","/admin/security/ack","/admin/security/ack-all","/admin/security/unlock","/admin/group","/admin/invite","/admin/invite/revoke","/account/invite/redeem","/admin/backup/restore","/admin/alerts/test","/admin/outbox/flush"];
+  const posts=["/account","/account/verify","/account/device","/account/device/remove","/account/referral","/account/access-token","/account/access/verify","/admin/plan","/admin/action","/admin/bulk","/admin/server","/admin/usage","/admin/settings","/admin/peers","/admin/peer-sync","/admin/security/ack","/admin/security/ack-all","/admin/security/unlock","/admin/group","/admin/invite","/admin/invite/revoke","/account/invite/redeem","/admin/backup/restore","/admin/alerts/test","/admin/outbox/flush","/webhooks/stripe","/webhooks/paypal","/support/ticket","/support/tickets","/support/reply","/admin/ticket","/admin/server-health"];
   if (req.method === "POST" && posts.includes(url.pathname)) {
-    let raw=""; const maxBody = url.pathname==="/admin/backup/restore" ? 5_000_000 : 4096; req.on("data",c=>{raw+=c; if(raw.length>maxBody) req.destroy();});
+    let raw=""; const maxBody = url.pathname==="/admin/backup/restore" ? 5_000_000 : url.pathname.startsWith("/webhooks/") ? 262144 : 8192; req.on("data",c=>{raw+=c; if(raw.length>maxBody) req.destroy();});
     req.on("end",async ()=>{
       if (url.pathname === "/account"){ const r={ok:true,...createAccount(store)}; queueNotification(store,"account-created","pending"); save(); return send(res,201,r); }
       let body={}; try{body=JSON.parse(raw||"{}");}catch{}
       let result;
-      if (url.pathname === "/account/access-token") result=issueAccessToken(store,body.accountNumber,body.deviceId,{env:process.env});
+      if (url.pathname === "/webhooks/stripe") {
+        const v = verifyStripeWebhook(raw, req.headers["stripe-signature"], process.env.STRIPE_WEBHOOK_SECRET);
+        if(!v.ok){ recordSecurityEvent(store,{kind:"payment-webhook-fail",ip,detail:"stripe "+v.error.slice(0,60)}); save(); return send(res,400,v); }
+        result = handlePaymentEvent(store,"stripe",v.event); save();
+        deliverOutbox(store,process.env,{smtpFn:sendSmtp}).then(()=>save()).catch(()=>{});
+        return send(res,result.ok?200:400,result);
+      }
+      if (url.pathname === "/webhooks/paypal") {
+        const v = await verifyPayPalWebhook(body, req.headers, process.env);
+        if(!v.ok){ recordSecurityEvent(store,{kind:"payment-webhook-fail",ip,detail:"paypal "+v.error.slice(0,60)}); save(); return send(res,400,v); }
+        result = handlePaymentEvent(store,"paypal",v.event); save();
+        deliverOutbox(store,process.env,{smtpFn:sendSmtp}).then(()=>save()).catch(()=>{});
+        return send(res,result.ok?200:400,result);
+      }
+      if (url.pathname === "/support/ticket") result=createTicket(store,body.accountNumber,body.subject,body.message);
+      else if (url.pathname === "/support/tickets") result=userTickets(store,body.accountNumber);
+      else if (url.pathname === "/support/reply") result=replyTicket(store,body.accountNumber,body.ticketId,body.message);
+      else if (url.pathname === "/account/access-token") result=issueAccessToken(store,body.accountNumber,body.deviceId,{env:process.env});
       else if (url.pathname === "/account/access/verify") result=verifyAccessToken(store,body.token,{env:process.env,deviceId:body.deviceId||null});
       else if (url.pathname === "/account/device") result=registerDevice(store,body.accountNumber,body.deviceId);
       else if (url.pathname === "/account/device/remove") result=removeDevice(store,body.accountNumber,body.deviceId);
@@ -111,6 +132,8 @@ const server = createServer(async (req, res) => {
         else if (url.pathname === "/admin/security/ack") result=acknowledgeAlert(store,body.id);
         else if (url.pathname === "/admin/security/ack-all") result=acknowledgeAllAlerts(store);
         else if (url.pathname === "/admin/security/unlock") result=clearLockout(store,body.ipHash);
+        else if (url.pathname === "/admin/ticket") result=adminTicketAction(store,body.ticketId,body.action,body);
+        else if (url.pathname === "/admin/server-health") result=reportServerHealth(store,body.serverId,body);
         else result=adminBulk(store,body.action,body.filter||{},body);
       }
       else result=verifyAccount(store,body.accountNumber);
