@@ -96,6 +96,27 @@ ipcMain.handle("wicked:disconnect", async event => {
   assertTrustedFrame(event);
   return requestService({ command: "disconnect" }, 45000);
 });
+// Real TCP-connect latency probe to a user-specified server. Rate-limited,
+// validated, no payload sent. Sample locations have no host and cannot probe.
+let lastProbeAt = 0;
+ipcMain.handle("wicked:probe", async (event, host, port) => {
+  assertTrustedFrame(event);
+  if (typeof host !== "string" || !/^[a-zA-Z0-9.-]{1,253}$/.test(host) || host.includes(".."))
+    return { ok: false, error: "INVALID_HOST" };
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false, error: "INVALID_PORT" };
+  const now = Date.now();
+  if (now - lastProbeAt < 1000) return { ok: false, error: "RATE_LIMITED" };
+  lastProbeAt = now;
+  const started = Date.now();
+  return new Promise(resolve => {
+    const socket = net.createConnection({ host, port });
+    const done = result => { socket.destroy(); resolve(result); };
+    socket.setTimeout(5000, () => done({ ok: false, error: "TIMEOUT" }));
+    socket.on("connect", () => done({ ok: true, ms: Date.now() - started }));
+    socket.on("error", () => done({ ok: false, error: "UNREACHABLE" }));
+  });
+});
+
 
 function createWindow() {
   const win = new BrowserWindow({

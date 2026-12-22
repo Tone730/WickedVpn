@@ -1,7 +1,7 @@
 {
   "name": "wicked-vpn",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -10,7 +10,7 @@
     "desktop:dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron .\"",
     "desktop:build": "npm run build && node scripts/decode-icon.cjs && electron-builder --dir",
     "desktop:dist": "npm run build && node scripts/decode-icon.cjs && electron-builder",
-    "test:desktop": "node --test electron/test/*.test.cjs"
+    "test:desktop": "node --test electron/test/*.test.cjs electron/test/*.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

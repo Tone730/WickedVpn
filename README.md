@@ -112,3 +112,13 @@ The production onboarding/backend flow does not exist yet. The target is anonymo
 See [Security and engine research](docs/SECURITY_AND_ENGINE_RESEARCH.md) and [Product simplification](docs/PRODUCT_SIMPLIFICATION.md).
 
 No project-wide license has been selected. Audit upstream licenses before bundling or copying code.
+
+
+## Enhancement pack (v0.2.0)
+WireGuard config import, protocol/DNS/multihop/obfuscation/split-tunnel/LAN/
+port-forwarding/PSK/tracker settings (all off by default, enforcement needs
+the service), anonymous account number, sample-vs-real location directory
+(datacenter/residential/local/own-server), real latency probe, and a
+deploy-ready WireGuard server pack with nftables/fail2ban hardening in
+`server/`. Research + attribution: docs/OPEN_SOURCE_RESEARCH.md. What needs
+servers/money to go live: docs/GO_LIVE.md. No tunnel is active yet.
