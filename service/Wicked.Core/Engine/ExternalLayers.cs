@@ -98,9 +98,27 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger)
             return "not-found";
         }
         // No paths or user data leave the service, only installed/not-found.
-        var psiphon = Check(Path.Combine("Psiphon", "psiphon.exe"), "psiphon.exe");
-        var lantern = Check(Path.Combine("Lantern", "lantern.exe"), Path.Combine("Lantern", "Lantern.exe"));
-        return $"psiphon:{psiphon},lantern:{lantern}";
+        // v0.5.4: every official-app path in the Connect chooser. Fixed
+        // Program Files locations only (never PATH); not-found can also
+        // mean a portable/per-user install — UI wording says exactly that.
+        var apps = new (string Id, string[] Relatives)[]
+        {
+            ("psiphon", new[] { Path.Combine("Psiphon", "psiphon.exe"), "psiphon.exe" }),
+            ("lantern", new[] { Path.Combine("Lantern", "lantern.exe"), Path.Combine("Lantern", "Lantern.exe") }),
+            ("proton", new[] { Path.Combine("Proton", "VPN", "ProtonVPN.exe"), Path.Combine("Proton VPN", "ProtonVPN.exe") }),
+            ("windscribe", new[] { Path.Combine("Windscribe", "Windscribe.exe") }),
+            ("tunnelbear", new[] { Path.Combine("TunnelBear", "TunnelBear.exe") }),
+            ("privado", new[] { Path.Combine("PrivadoVPN", "PrivadoVPN.exe") }),
+            ("amnezia", new[] { Path.Combine("AmneziaVPN", "AmneziaVPN.exe") }),
+            ("urnetwork", new[] { Path.Combine("URnetwork", "URnetwork.exe"), Path.Combine("URnetwork", "urnetwork.exe") }),
+            ("outline", new[] { Path.Combine("Outline", "Outline.exe") }),
+            ("tailscale", new[] { Path.Combine("Tailscale", "tailscale.exe") }),
+            ("netbird", new[] { Path.Combine("NetBird", "netbird.exe") }),
+            ("zerotier", new[] { Path.Combine("ZeroTier", "One", "zerotier-one_x64.exe"), Path.Combine("ZeroTier", "zerotier_desktop_ui.exe") }),
+            ("softether", new[] { Path.Combine("SoftEther VPN Client", "vpncmgr.exe") }),
+            ("i2p", new[] { Path.Combine("i2p", "i2psvc.exe"), Path.Combine("I2P", "i2psvc.exe") }),
+        };
+        return string.Join(",", apps.Select(a => $"{a.Id}:{Check(a.Relatives)}"));
     }
 
     // ---- Bundled engines (pinned in CI, beside the service) -------------

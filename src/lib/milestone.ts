@@ -31,7 +31,8 @@ export function importSettings(data:any){
  for(const [k,v] of Object.entries(data.settings)){ if(!SECRET.test(k)) clean[k]=v; }
  return {ok:true,settings:clean,note:"Review settings after import; automation toggles stay as exported (OFF unless you turned them on)."};}
 export const RELEASE_LEDGER=[
- {v:"0.5.3",what:"28 free tunnels clickable from Connect, real offline world map, dead-button audit"},
+ {v:"0.5.4",what:"Photo audit: official-app detection for 14 apps, tunnel health IP-move verdict, gaming probe stats"},
+ {v:"0.5.3",what:"52 free tunnels in 4 groups, 64 provider pins on real offline map, own-locations + gaming, VpnHood credited"},
  {v:"0.5.2",what:"Connect never dead: free-tunnel chooser (Proton/hide.me import, home, Tor)"},
  {v:"0.5.1",what:"Completeness audit, stale-copy removal, launch-on-startup wired, backup fix"},
  {v:"0.5.0",what:"Milestone: self-test, settings backup, release ledger"},
