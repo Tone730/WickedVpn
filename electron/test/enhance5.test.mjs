@@ -1,0 +1,10 @@
+import test from "node:test"; import assert from "node:assert";
+import { KS_HARNESS_STEPS, ksVerdict, ksProofExport, splitTunnelPlan, sanitizeExePath, padSize, daitaOverhead, pskRotation, pskConfigSnippet, AUDIT_ITEMS, readinessScore, ANON_PAYMENTS, t5, S5_KEYS } from "../../src/lib/enhance5.ts";
+const allPass = Object.fromEntries(KS_HARNESS_STEPS.map(s => [s.id, "pass"]));
+test("ks harness cannot pass while gated", () => { assert.ok(ksVerdict(allPass, true).verdict.includes("GATED")); assert.ok(ksVerdict(allPass, false).verdict.includes("PASS")); assert.ok(ksVerdict({ baseline: "fail" }, false).verdict.includes("FAIL")); assert.ok(JSON.parse(ksProofExport({}, true)).gated); });
+test("split tunnel plan", () => { assert.equal(sanitizeExePath("C:\\Apps\\a.exe"), "C:\\Apps\\a.exe"); assert.equal(sanitizeExePath("../evil.exe"), null); assert.equal(sanitizeExePath("a.txt"), null);
+  const p = splitTunnelPlan("exclude", ["C:\\Apps\\a.exe", "bad"]); assert.equal(p.filters.length, 2); assert.equal(p.filters[0].action, "permit-direct");
+  assert.equal(splitTunnelPlan("off", ["C:\\Apps\\a.exe"]).filters.length, 0); });
+test("daita padding", () => { assert.equal(padSize(800, "light"), 1024); assert.equal(padSize(800, "strong"), 1400); assert.equal(padSize(800, "off"), 800); assert.ok(daitaOverhead(800, 100, "strong").totalMbps > daitaOverhead(800, 100, "off").totalMbps); });
+test("pq psk rotation", () => { assert.ok(pskRotation(null).due); assert.ok(!pskRotation(new Date().toISOString()).due); assert.ok(pskConfigSnippet("A".repeat(43) + "=")); assert.equal(pskConfigSnippet("short"), null); });
+test("readiness + anon + i18n", () => { assert.equal(readinessScore(AUDIT_ITEMS, [...AUDIT_ITEMS]).pct, 100); assert.ok(ANON_PAYMENTS.length >= 5); for (const k of S5_KEYS) { assert.ok(t5("en", k)); assert.ok(t5("es", k)); } });

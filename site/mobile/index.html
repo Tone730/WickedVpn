@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest"><title>Wicked VPN Companion</title>
+<body style="font-family:system-ui;background:#0b0f14;color:#eee;padding:20px;max-width:560px;margin:auto">
+<h1>Wicked VPN Companion</h1>
+<p>Generate/import a WireGuard config, then open it in the official WireGuard app. This PWA cannot create a tunnel itself — phones require a native VPN app for that.</p>
+<textarea id="conf" rows="10" style="width:100%" placeholder="Paste WireGuard .conf"></textarea>
+<button id="dl">Download .conf</button> <button id="share">Share</button><p id="msg"></p>
+<script>
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+const conf=document.getElementById("conf"),msg=document.getElementById("msg");
+const valid=()=>/\[Interface\]/.test(conf.value)&&/PrivateKey\s*=/.test(conf.value)&&/\[Peer\]/.test(conf.value)&&!/^\s*(PreUp|PostUp|PreDown|PostDown)\s*=/m.test(conf.value);
+document.getElementById("dl").onclick=()=>{if(!valid()){msg.textContent="Invalid or unsafe config (script hooks refused).";return;}
+const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([conf.value],{type:"text/plain"}));a.download="wicked.conf";a.click();msg.textContent="Saved. Import it in the WireGuard app.";};
+document.getElementById("share").onclick=async()=>{if(!valid()){msg.textContent="Invalid config.";return;}try{await navigator.share({title:"Wicked VPN config",text:conf.value});}catch{msg.textContent="Share unavailable — download instead.";}};
+</script></body></html>
