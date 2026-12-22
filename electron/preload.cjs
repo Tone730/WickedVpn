@@ -35,5 +35,10 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   amneziaStop: () => ipcRenderer.invoke("wicked:amnezia-stop"),
   nativeConnect: (json) => ipcRenderer.invoke("wicked:native-connect", String(json ?? "")),
   nativeStatus: (kind) => ipcRenderer.invoke("wicked:native-status", String(kind ?? "")),
-  nativeDisconnect: (kind) => ipcRenderer.invoke("wicked:native-disconnect", String(kind ?? ""))
+  nativeDisconnect: (kind) => ipcRenderer.invoke("wicked:native-disconnect", String(kind ?? "")),
+  // v0.5.5 proxy engines: kind shadowsocks|xray|hysteria + link (holds
+  // credentials; local service only, never stored by the UI).
+  proxyStart: (kind, uri) => ipcRenderer.invoke("wicked:proxy-start", String(kind ?? ""), String(uri ?? "")),
+  proxyStatus: (kind) => ipcRenderer.invoke("wicked:proxy-status", String(kind ?? "")),
+  proxyStop: (kind) => ipcRenderer.invoke("wicked:proxy-stop", String(kind ?? ""))
 }));

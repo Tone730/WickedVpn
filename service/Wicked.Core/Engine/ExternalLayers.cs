@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
@@ -17,8 +20,17 @@ namespace Wicked.Core.Engine;
 /// as a client only: SOCKS5 + DNS on loopback, never a relay/exit. Ready
 /// is reported only after tor itself logs Bootstrapped 100% — never faked.
 /// </summary>
-public sealed class ExternalLayers(ILogger<ExternalLayers> logger)
+public sealed class ExternalLayers(ILogger<ExternalLayers> logger) : IDisposable
 {
+    // Host shutdown must not orphan engine children or leave credential
+    // config files behind.
+    public void Dispose()
+    {
+        StopTor();
+        StopOpenVpn();
+        foreach (var kind in ProxyEngines.Keys) StopProxy(kind);
+    }
+
     private readonly object _gate = new();
     private Process? _tor;
     private Process? _openVpn;
@@ -520,6 +532,352 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger)
         return RunCaptureAsync(exe,
             $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"{script.Replace("\"", "\\\"")}\"",
             timeout, cancellationToken, passwordEnv);
+    }
+
+    // ---- Proxy engines (v0.5.5): Shadowsocks / Xray / Hysteria2 ---------
+    // Bundled pinned binaries beside the service (engines/). Each exposes
+    // a local SOCKS5 proxy — NOT a full-device VPN. "ready" only after
+    // the local SOCKS5 port answers a real greeting; protected only
+    // counts after the UI IP-move health check. Config files hold
+    // credentials: written under ProgramData, deleted on stop, never
+    // logged or echoed. Mirrors src/lib/methods3.ts validation.
+    private readonly Dictionary<string, Process?> _proxy = new()
+    { ["shadowsocks"] = null, ["xray"] = null, ["hysteria"] = null };
+    private readonly Dictionary<string, string> _proxyState = new()
+    { ["shadowsocks"] = "stopped", ["xray"] = "stopped", ["hysteria"] = "stopped" };
+    private static readonly Dictionary<string, (string Exe, int Socks)> ProxyEngines = new()
+    {
+        ["shadowsocks"] = ("sslocal.exe", 1080),
+        ["xray"] = ("xray.exe", 10808),
+        ["hysteria"] = ("hysteria.exe", 10809),
+    };
+    private static string ProxyDir(string kind) => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+        "WickedVpn", "proxy-" + kind);
+
+    public async Task<string> StartProxyAsync(string? layerConfig, CancellationToken cancellationToken)
+    {
+        string kind, uri;
+        try
+        {
+            using var doc = JsonDocument.Parse(layerConfig ?? "{}");
+            kind = doc.RootElement.GetProperty("kind").GetString() ?? "";
+            uri = doc.RootElement.GetProperty("uri").GetString() ?? "";
+        }
+        catch { return "invalid"; }
+        if (!ProxyEngines.TryGetValue(kind, out var engine)) return "invalid";
+        lock (_gate)
+        {
+            if (_proxy[kind] is { HasExited: false }) return _proxyState[kind];
+        }
+        var exe = Path.Combine(AppContext.BaseDirectory, "engines", engine.Exe);
+        if (!File.Exists(exe)) { lock (_gate) _proxyState[kind] = "not-bundled"; return "not-bundled"; }
+        string? configText = kind switch
+        {
+            "shadowsocks" => BuildSsLocalConfig(uri),
+            "xray" => BuildXrayConfig(uri),
+            _ => BuildHysteriaYaml(uri),
+        };
+        if (configText is null) { lock (_gate) _proxyState[kind] = "invalid"; return "invalid"; }
+        var dir = ProxyDir(kind);
+        Directory.CreateDirectory(dir);
+        var confName = kind == "hysteria" ? "client.yaml" : "config.json";
+        var confPath = Path.Combine(dir, confName);
+        await File.WriteAllTextAsync(confPath, configText, cancellationToken);
+        var start = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = Path.GetDirectoryName(exe)!,
+        };
+        if (kind == "shadowsocks") { start.ArgumentList.Add("-c"); start.ArgumentList.Add(confPath); }
+        else if (kind == "xray") { start.ArgumentList.Add("run"); start.ArgumentList.Add("-config"); start.ArgumentList.Add(confPath); }
+        else { start.ArgumentList.Add("client"); start.ArgumentList.Add("-c"); start.ArgumentList.Add(confPath); }
+        Process? process;
+        lock (_gate)
+        {
+            _proxyState[kind] = "starting";
+            process = Process.Start(start);
+            _proxy[kind] = process;
+        }
+        if (process is null) { lock (_gate) _proxyState[kind] = "faulted"; return "faulted"; }
+        process.OutputDataReceived += (_, _) => { };
+        process.ErrorDataReceived += (_, _) => { };
+        process.BeginOutputReadLine(); process.BeginErrorReadLine();
+        logger.LogInformation("Bundled {Kind} proxy engine started (SOCKS5 127.0.0.1:{Port}).", kind, engine.Socks);
+        // Ready only when the local SOCKS5 greeting is answered.
+        for (var i = 0; i < 40 && !cancellationToken.IsCancellationRequested; i++)
+        {
+            if (process.HasExited) break;
+            if (await ProbeSocksAsync(engine.Socks, cancellationToken))
+            {
+                lock (_gate) _proxyState[kind] = "ready";
+                return "ready";
+            }
+            await Task.Delay(250, cancellationToken);
+        }
+        lock (_gate) _proxyState[kind] = process.HasExited ? "faulted" : "starting";
+        lock (_gate) return _proxyState[kind];
+    }
+
+    public async Task<string> ProxyStatusAsync(string? kind, CancellationToken cancellationToken)
+    {
+        if (kind is null || !ProxyEngines.TryGetValue(kind, out var engine)) return "invalid";
+        Process? process;
+        lock (_gate) process = _proxy[kind];
+        if (process is { HasExited: true })
+        {
+            lock (_gate) { if (_proxyState[kind] is "starting" or "ready") _proxyState[kind] = "faulted"; }
+        }
+        else if (process is not null && await ProbeSocksAsync(engine.Socks, cancellationToken))
+        {
+            lock (_gate) _proxyState[kind] = "ready";
+        }
+        lock (_gate) return _proxyState[kind];
+    }
+
+    public string StopProxy(string? kind)
+    {
+        if (kind is null || !ProxyEngines.ContainsKey(kind)) return "invalid";
+        lock (_gate)
+        {
+            try { if (_proxy[kind] is { HasExited: false }) _proxy[kind]!.Kill(entireProcessTree: true); }
+            catch (Exception ex) { logger.LogWarning("{Kind} stop failed: {ExceptionType}", kind, ex.GetType().Name); }
+            _proxy[kind]?.Dispose(); _proxy[kind] = null; _proxyState[kind] = "stopped";
+        }
+        try
+        {
+            var dir = ProxyDir(kind);
+            foreach (var f in new[] { "config.json", "client.yaml" })
+            {
+                var p = Path.Combine(dir, f);
+                if (File.Exists(p)) File.Delete(p);
+            }
+        }
+        catch { /* best effort: config may hold credentials, retry next stop */ }
+        return "stopped";
+    }
+
+    // SOCKS5 greeting probe: 05 01 00 -> expect 05 xx. Proves the local
+    // proxy is listening; does NOT prove the remote server works.
+    private static async Task<bool> ProbeSocksAsync(int port, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var client = new TcpClient();
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(2));
+            await client.ConnectAsync("127.0.0.1", port, cts.Token);
+            var stream = client.GetStream();
+            await stream.WriteAsync(new byte[] { 0x05, 0x01, 0x00 }, cts.Token);
+            var buf = new byte[2];
+            var read = await stream.ReadAsync(buf, cts.Token);
+            return read == 2 && buf[0] == 0x05 && buf[1] != 0xFF;
+        }
+        catch { return false; }
+    }
+
+    private static readonly string[] SsMethods =
+        ["aes-256-gcm", "aes-128-gcm", "chacha20-ietf-poly1305",
+         "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"];
+    private static string? B64Decode(string s)
+    {
+        try
+        {
+            var norm = s.Replace('-', '+').Replace('_', '/');
+            norm += new string('=', (4 - norm.Length % 4) % 4);
+            return Encoding.UTF8.GetString(Convert.FromBase64String(norm));
+        }
+        catch { return null; }
+    }
+    private static bool ValidHostPort(string host, int port) =>
+        port is >= 1 and <= 65535 &&
+        Regex.IsMatch(host, @"^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$");
+
+    // Returns sslocal config JSON or null (invalid/refused). Never echoes.
+    private static string? BuildSsLocalConfig(string uri)
+    {
+        var t = (uri ?? string.Empty).Trim();
+        string method, password, host; int port;
+        var m = Regex.Match(t, @"^ss://([^@/?#]+)@([a-zA-Z0-9.-]+):(\d{1,5})(/[^#]*)?(?:#.*)?$",
+            RegexOptions.IgnoreCase);
+        if (!m.Success)
+        {
+            var legacy = Regex.Match(t, @"^ss://([A-Za-z0-9+/=_-]+)(?:#.*)?$", RegexOptions.IgnoreCase);
+            var inner = legacy.Success ? B64Decode(legacy.Groups[1].Value) : null;
+            var im = inner is null ? null : Regex.Match(inner, @"^([^:]+):(.+)@([a-zA-Z0-9.-]+):(\d{1,5})$");
+            if (im is not { Success: true }) return null;
+            method = im.Groups[1].Value; password = im.Groups[2].Value;
+            host = im.Groups[3].Value; port = int.Parse(im.Groups[4].Value);
+        }
+        else
+        {
+            host = m.Groups[2].Value; port = int.Parse(m.Groups[3].Value);
+            var query = m.Groups[4].Value.Contains('?')
+                ? m.Groups[4].Value[(m.Groups[4].Value.IndexOf('?') + 1)..] : "";
+            if (query.Contains("plugin=")) return null; // plugin not bundled; refuse, don't ignore
+            var userinfo = m.Groups[1].Value;
+            if (userinfo.Contains(':'))
+            {
+                var sep = userinfo.IndexOf(':');
+                method = Uri.UnescapeDataString(userinfo[..sep]);
+                password = Uri.UnescapeDataString(userinfo[(sep + 1)..]);
+            }
+            else
+            {
+                var creds = B64Decode(userinfo);
+                var sep = creds?.IndexOf(':') ?? -1;
+                if (creds is null || sep <= 0) return null;
+                method = creds[..sep]; password = creds[(sep + 1)..];
+            }
+        }
+        if (!SsMethods.Contains(method) || password.Length == 0 || !ValidHostPort(host, port))
+            return null;
+        return JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["server"] = host, ["server_port"] = port, ["password"] = password,
+            ["method"] = method, ["local_address"] = "127.0.0.1", ["local_port"] = 1080,
+            ["mode"] = "tcp_and_udp", ["timeout"] = 300,
+        });
+    }
+
+    // Returns Xray client config JSON or null. vless/vmess/trojan.
+    private static string? BuildXrayConfig(string uri)
+    {
+        var t = (uri ?? string.Empty).Trim();
+        string protocol, host, security, network;
+        int port;
+        var user = new Dictionary<string, object>();
+        string? sni = null, pbk = null, sid = null, fp = null, path = null, hostHeader = null, serviceName = null;
+        if (t.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase))
+        {
+            var json = B64Decode(t[8..].Split('#')[0]);
+            if (json is null) return null;
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                var r = doc.RootElement;
+                string G(string k) => r.TryGetProperty(k, out var v) ? v.ToString() : "";
+                protocol = "vmess"; host = G("add"); port = int.TryParse(G("port"), out var p) ? p : 0;
+                var uuid = G("id");
+                if (!Regex.IsMatch(uuid, @"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOptions.IgnoreCase))
+                    return null;
+                network = (G("net") is { Length: > 0 } n ? n : "tcp").ToLowerInvariant();
+                security = G("tls").Equals("tls", StringComparison.OrdinalIgnoreCase) ? "tls" : "none";
+                sni = G("sni") is { Length: > 0 } s ? s : null;
+                path = G("path") is { Length: > 0 } pa ? pa : null;
+                hostHeader = G("host") is { Length: > 0 } h ? h : null;
+                serviceName = path;
+                user["id"] = uuid;
+                user["alterId"] = int.TryParse(G("aid"), out var aid) ? aid : 0;
+                user["security"] = G("scy") is { Length: > 0 } sc ? sc : "auto";
+            }
+            catch { return null; }
+        }
+        else
+        {
+            var m = Regex.Match(t, @"^(vless|trojan)://([^@]+)@([a-zA-Z0-9.-]+):(\d{1,5})(?:\?([^#]*))?(?:#.*)?$",
+                RegexOptions.IgnoreCase);
+            if (!m.Success) return null;
+            protocol = m.Groups[1].Value.ToLowerInvariant();
+            var cred = Uri.UnescapeDataString(m.Groups[2].Value);
+            host = m.Groups[3].Value; port = int.Parse(m.Groups[4].Value);
+            var q = System.Web.HttpUtility.ParseQueryString(m.Groups[5].Value);
+            if (q["allowInsecure"] == "1" || q["insecure"] == "1") return null;
+            security = (q["security"] ?? (protocol == "trojan" ? "tls" : "none")).ToLowerInvariant();
+            network = (q["type"] ?? "tcp").ToLowerInvariant();
+            sni = q["sni"] ?? q["peer"]; pbk = q["pbk"]; sid = q["sid"]; fp = q["fp"];
+            path = q["path"]; hostHeader = q["host"]; serviceName = q["serviceName"];
+            if (protocol == "vless")
+            {
+                if (!Regex.IsMatch(cred, @"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOptions.IgnoreCase))
+                    return null;
+                if (security == "none") return null; // unencrypted refused
+                if (security == "reality" && string.IsNullOrEmpty(pbk)) return null;
+                user["id"] = cred; user["encryption"] = "none";
+                if (!string.IsNullOrEmpty(q["flow"])) user["flow"] = q["flow"]!;
+            }
+            else
+            {
+                if (cred.Length < 8) return null;
+                user["password"] = cred;
+            }
+        }
+        if (!ValidHostPort(host, port)) return null;
+        if (network is not ("tcp" or "ws" or "grpc" or "httpupgrade" or "xhttp")) return null;
+        var stream = new Dictionary<string, object> { ["network"] = network, ["security"] = security };
+        if (security == "tls")
+            stream["tlsSettings"] = new Dictionary<string, object>
+            { ["serverName"] = sni ?? host, ["fingerprint"] = fp ?? "chrome" };
+        if (security == "reality")
+            stream["realitySettings"] = new Dictionary<string, object>
+            { ["serverName"] = sni ?? host, ["publicKey"] = pbk ?? "", ["shortId"] = sid ?? "", ["fingerprint"] = fp ?? "chrome" };
+        if (network is "ws" or "httpupgrade" or "xhttp")
+            stream[network + "Settings"] = new Dictionary<string, object>
+            { ["path"] = path ?? "/", ["host"] = hostHeader ?? sni ?? host };
+        if (network == "grpc")
+            stream["grpcSettings"] = new Dictionary<string, object> { ["serviceName"] = serviceName ?? "" };
+        var outbound = new Dictionary<string, object>
+        {
+            ["protocol"] = protocol, ["tag"] = "proxy", ["streamSettings"] = stream,
+            ["settings"] = protocol == "trojan"
+                ? new Dictionary<string, object>
+                  { ["servers"] = new[] { new Dictionary<string, object>
+                    { ["address"] = host, ["port"] = port, ["password"] = user["password"] } } }
+                : new Dictionary<string, object>
+                  { ["vnext"] = new[] { new Dictionary<string, object>
+                    { ["address"] = host, ["port"] = port, ["users"] = new[] { user } } } },
+        };
+        return JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["log"] = new Dictionary<string, object> { ["loglevel"] = "warning" },
+            ["inbounds"] = new object[]
+            {
+                new Dictionary<string, object> { ["tag"] = "socks-in", ["listen"] = "127.0.0.1",
+                    ["port"] = 10808, ["protocol"] = "socks",
+                    ["settings"] = new Dictionary<string, object> { ["udp"] = true } },
+                new Dictionary<string, object> { ["tag"] = "http-in", ["listen"] = "127.0.0.1",
+                    ["port"] = 10810, ["protocol"] = "http" },
+            },
+            ["outbounds"] = new object[]
+            {
+                outbound,
+                new Dictionary<string, object> { ["protocol"] = "freedom", ["tag"] = "direct" },
+            },
+        });
+    }
+
+    // Returns Hysteria2 client YAML or null. insecure=1 refused.
+    private static string? BuildHysteriaYaml(string uri)
+    {
+        var t = (uri ?? string.Empty).Trim();
+        var m = Regex.Match(t, @"^(?:hysteria2|hy2)://([^@]+)@([a-zA-Z0-9.-]+):(\d{1,5})(?:\?([^#]*))?(?:#.*)?$",
+            RegexOptions.IgnoreCase);
+        if (!m.Success) return null;
+        var password = Uri.UnescapeDataString(m.Groups[1].Value);
+        var host = m.Groups[2].Value; var port = int.Parse(m.Groups[3].Value);
+        if (password.Length < 8 || !ValidHostPort(host, port)) return null;
+        var q = System.Web.HttpUtility.ParseQueryString(m.Groups[4].Value);
+        if (q["insecure"] == "1") return null;
+        if (!string.IsNullOrEmpty(q["obfs"]) && q["obfs"] != "salamander") return null;
+        var sb = new StringBuilder();
+        sb.AppendLine($"server: {host}:{port}");
+        sb.AppendLine($"auth: {JsonSerializer.Serialize(password)}");
+        sb.AppendLine("tls:");
+        sb.AppendLine($"  sni: {q["sni"] ?? host}");
+        sb.AppendLine("  insecure: false");
+        if (q["obfs"] == "salamander" && !string.IsNullOrEmpty(q["obfs-password"]))
+        {
+            sb.AppendLine("obfs:");
+            sb.AppendLine("  type: salamander");
+            sb.AppendLine("  salamander:");
+            sb.AppendLine($"    password: {JsonSerializer.Serialize(q["obfs-password"])}");
+        }
+        sb.AppendLine("socks5:");
+        sb.AppendLine("  listen: 127.0.0.1:10809");
+        sb.AppendLine("http:");
+        sb.AppendLine("  listen: 127.0.0.1:10811");
+        return sb.ToString();
     }
 
     private static async Task<string> RunCaptureAsync(

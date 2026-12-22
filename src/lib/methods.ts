@@ -12,9 +12,9 @@ export const CONNECTION_METHODS: ConnectionMethod[] = [
   { id:"wireguard", name:"WireGuard", transport:"UDP", status:"ready-own-server",
     note:"Fastest. Real tunnel to your own/home server today; Wicked locations when servers go live." },
   { id:"amneziawg", name:"AmneziaWG (obfuscated WireGuard)", transport:"UDP + junk packets", status:"config-import",
-    note:"Beats DPI blocking. Needs an AmneziaWG server/app — params validated in Tools." },
+    note:"Beats DPI blocking. Bundled AmneziaWG connects in-app; ready only with a real handshake." },
   { id:"openvpn", name:"OpenVPN", transport:"UDP or TCP 443", status:"config-import",
-    note:"Works on restrictive networks (TCP 443 looks like HTTPS). Slower than WireGuard. Config validated, engine not bundled yet." },
+    note:"Works on restrictive networks (TCP 443 looks like HTTPS). Slower than WireGuard. Bundled OpenVPN connects in-app." },
   { id:"shadowsocks", name:"Shadowsocks", transport:"TCP/UDP proxy", status:"config-import",
     note:"Lightweight proxy for censored networks. Per-app proxy, not a full-device tunnel." },
   { id:"wireguard-tcp", name:"WireGuard over TCP / WebSocket", transport:"TCP 443 obfuscation", status:"preference-only",
@@ -22,7 +22,7 @@ export const CONNECTION_METHODS: ConnectionMethod[] = [
   { id:"quic", name:"QUIC / MASQUE transport", transport:"UDP 443, HTTP/3-style", status:"preference-only",
     note:"Mullvad-style QUIC obfuscation. Needs server support — preference recorded only." },
 ];
-export const METHOD_NOTE = "Only WireGuard to your own/home server tunnels today. Other methods are validated imports/preferences until their engines + real Wicked servers exist — nothing here fakes a connection.";
+export const METHOD_NOTE = "WireGuard/OpenVPN/AmneziaWG/IKEv2/SSTP tunnel full-device with a server/config you own; Tor/Shadowsocks/Xray/Hysteria2 are local proxies. Nothing fakes a connection — see the methods matrix in Settings.";
 
 // --- OpenVPN config import (validate, refuse script hooks, redact secrets) ---
 export interface OpenVpnSummary { ok:boolean; error?:string; remote?:string; port?:number; proto?:string; hasCa:boolean; needsAuth:boolean }

@@ -455,6 +455,24 @@ public sealed class WickedPipeServer(
                     engine.Status, null, nativeDisc);
                 break;
 
+            case "proxy-start":
+                // v0.5.5 proxy engines (shadowsocks/xray/hysteria). The URI
+                // holds credentials: pass straight to the engine, never
+                // log or reflect it. Ready = local SOCKS5 answers.
+                var proxyStart = await externalLayers.StartProxyAsync(request.LayerConfig, cancellationToken);
+                response = new IpcResponse(proxyStart is "starting" or "ready", "proxy-start",
+                    engine.Status, proxyStart == "not-bundled" ? "PROXY_NOT_BUNDLED" :
+                    proxyStart == "invalid" ? "PROXY_LINK_INVALID" : null, proxyStart);
+                break;
+            case "proxy-status":
+                var proxyStatus = await externalLayers.ProxyStatusAsync(request.LayerConfig, cancellationToken);
+                response = new IpcResponse(true, "proxy-status", engine.Status, null, proxyStatus);
+                break;
+            case "proxy-stop":
+                response = new IpcResponse(true, "proxy-stop", engine.Status, null,
+                    externalLayers.StopProxy(request.LayerConfig));
+                break;
+
             case "kill-switch-status":
                 var ksStatus = await wireGuardEngine.KillSwitchStatusAsync(cancellationToken);
                 response = new IpcResponse(true, "kill-switch-status", wireGuardEngine.Status, null,

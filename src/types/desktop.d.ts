@@ -58,6 +58,9 @@ declare global {
       nativeConnect?: (json: string) => Promise<ServiceResponse>;
       nativeStatus?: (kind: string) => Promise<ServiceResponse>;
       nativeDisconnect?: (kind: string) => Promise<ServiceResponse>;
+      proxyStart?: (kind: string, uri: string) => Promise<ServiceResponse>;
+      proxyStatus?: (kind: string) => Promise<ServiceResponse>;
+      proxyStop?: (kind: string) => Promise<ServiceResponse>;
     };
   }
 }

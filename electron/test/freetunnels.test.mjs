@@ -34,9 +34,9 @@ test("import validation: wg/ovpn/awg/ss/vless detected, hooks and weak links ref
   assert.equal(ovpn.kind, "openvpn"); assert.ok(ovpn.ok && ovpn.connectVia === "openVpnStart");
   const ssKey = "ss://" + Buffer.from("aes-256-gcm:s3cret-password").toString("base64") + "@host.example.com:8388#mine";
   const ss = validateImport(ssKey);
-  assert.ok(ss.ok && ss.connectVia === null && !ss.detail.includes("s3cret"), "ss validated honestly, password hidden");
-  const vless = validateImport("vless://123e4567-e89b-12d3-a456-426614174000@host.example.com:443?security=reality#mine");
-  assert.ok(vless.ok && vless.connectVia === null);
+  assert.ok(ss.ok && ss.connectVia === "proxyStart:shadowsocks" && !ss.detail.includes("s3cret"), "ss wired to bundled sslocal, password hidden");
+  const vless = validateImport("vless://123e4567-e89b-12d3-a456-426614174000@host.example.com:443?security=reality&pbk=PK123#mine");
+  assert.ok(vless.ok && vless.connectVia === "proxyStart:xray");
   assert.ok(!validateImport("vless://123e4567-e89b-12d3-a456-426614174000@host.example.com:443?security=none").ok);
   assert.ok(!validateImport("hello world").ok);
 });

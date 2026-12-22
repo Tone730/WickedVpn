@@ -31,6 +31,7 @@ export function importSettings(data:any){
  for(const [k,v] of Object.entries(data.settings)){ if(!SECRET.test(k)) clean[k]=v; }
  return {ok:true,settings:clean,note:"Review settings after import; automation toggles stay as exported (OFF unless you turned them on)."};}
 export const RELEASE_LEDGER=[
+ {v:"0.5.5",what:"Proxy engines wired: Shadowsocks/Xray/Hysteria2 start in-app (SOCKS5), methods matrix test-enforced vs IPC"},
  {v:"0.5.4",what:"Photo audit: official-app detection for 14 apps, tunnel health IP-move verdict, gaming probe stats"},
  {v:"0.5.3",what:"52 free tunnels in 4 groups, 64 provider pins on real offline map, own-locations + gaming, VpnHood credited"},
  {v:"0.5.2",what:"Connect never dead: free-tunnel chooser (Proton/hide.me import, home, Tor)"},
