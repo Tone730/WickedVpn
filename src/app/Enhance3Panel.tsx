@@ -2,7 +2,8 @@ import { useState } from "react";
 import { AlertTriangle, Gauge, Globe2, KeyRound, MapPin, Shield } from "lucide-react";
 import type { Lang } from "../lib/enhance2";
 import { generateAccountId, validAccountId } from "../lib/vpn-core";
-import { LOCATION_COORDS, project, simulatedLoad, SIMULATED_LABEL, validateBackendUrl, backendHealthUrl,
+import { LAND_PATHS, projectMap } from "../lib/worldmap";
+import { LOCATION_COORDS, simulatedLoad, SIMULATED_LABEL, validateBackendUrl, backendHealthUrl,
   PLANS, PAYMENT_NOTE, DEFAULT_AMNEZIA, validateAmnezia, amneziaSnippet, recommendMtu, type LinkType,
   DNS_BENCH_TARGETS, rankDnsResults, sanitizeLeakHistory, pushLeakHistory, t3 } from "../lib/enhance3";
 
@@ -13,15 +14,21 @@ export function LocationMap({ locations, lang, onSelect }: { locations: Loc[]; l
   return <section className="module"><div className="module-title"><div>
     <h2><MapPin size={17}/> {t3(lang, "map")}</h2><p>{t3(lang, "sampleOnly")}</p></div>
     <span className="data-tag">SAMPLE MAP</span></div>
-    <svg viewBox="0 0 100 50" role="img" aria-label={t3(lang, "map")} style={{ width: "100%", background: "rgba(127,127,127,.12)", borderRadius: 12 }}>
-      {[0, 25, 50, 75].map(y => <line key={y} x1="0" x2="100" y1={y / 2} y2={y / 2} stroke="rgba(127,127,127,.35)" strokeWidth=".2"/>)}
-      {[0, 25, 50, 75, 100].map(x => <line key={x} y1="0" y2="50" x1={x} x2={x} stroke="rgba(127,127,127,.35)" strokeWidth=".2"/>)}
-      {dots.map(l => { const c = LOCATION_COORDS[l.id]; const p = project(c.lat, c.lon);
+    <svg viewBox="0 0 100 50" role="img" aria-label={t3(lang, "map")} style={{ width: "100%", background: "linear-gradient(180deg,#0b2a4a,#0e3a5f)", borderRadius: 12 }}>
+      {[0, 12.5, 25, 37.5, 50].map(y => <line key={y} x1="0" x2="100" y1={y} y2={y} stroke="rgba(255,255,255,.14)" strokeWidth=".15"/>)}
+      {[0, 25, 50, 75, 100].map(x => <line key={x} y1="0" y2="50" x1={x} x2={x} stroke="rgba(255,255,255,.14)" strokeWidth=".15"/>)}
+      {LAND_PATHS.map(c => <path key={c.id} d={c.d} fill="#2e7d4f" stroke="#9fd8b4" strokeWidth=".18" strokeLinejoin="round">
+        <title>{lang === "es" ? c.labelEs : c.label}</title></path>)}
+      {LAND_PATHS.filter(c => ["north-america","south-america","africa","europe","asia","australia"].includes(c.id))
+        .map(c => <text key={c.id} x={c.labelX} y={c.labelY} fontSize="2.1" textAnchor="middle"
+          fill="rgba(255,255,255,.75)" style={{ pointerEvents: "none" }}>{lang === "es" ? c.labelEs : c.label}</text>)}
+      {dots.map(l => { const c = LOCATION_COORDS[l.id]; const p = projectMap(c.lat, c.lon);
         const load = sim ? simulatedLoad(l.id, Date.now()) : l.load;
         return <g key={l.id} onClick={() => onSelect(l)} style={{ cursor: "pointer" }}>
-          <circle cx={p.x} cy={p.y / 2} r={1 + load / 40} fill={load > 60 ? "#e5534b" : load > 35 ? "#d29922" : "#3fb950"} opacity=".85">
-            <title>{l.city}, {l.country} — {sim ? `${load}% simulated` : `${load}% sample load`}</title></circle>
-          <text x={p.x + 1.6} y={p.y / 2 + .8} fontSize="2.2" fill="currentColor">{l.city.split(" (")[0]}</text></g>; })}
+          <circle cx={p.x} cy={p.y} r={1 + load / 40} fill={l.sample ? "none" : load > 60 ? "#e5534b" : load > 35 ? "#d29922" : "#3fb950"}
+            stroke={l.sample ? "#d29922" : "none"} strokeWidth=".3" opacity=".9">
+            <title>{l.city}, {l.country}{l.sample ? " (sample — cannot tunnel)" : ""} — {sim ? `${load}% simulated` : `${load}% sample load`}</title></circle>
+          <text x={p.x + 1.6} y={p.y + .8} fontSize="2.2" fill="#fff">{l.city.split(" (")[0]}</text></g>; })}
     </svg>
     <div className="setting-row"><div><b>{t3(lang, "simulated")}</b><small>{SIMULATED_LABEL}</small></div>
       <button className={sim ? "switch-control on" : "switch-control"} aria-pressed={sim} aria-label="Toggle simulated load" onClick={() => setSim(v => !v)}><i/></button></div>
@@ -54,7 +61,8 @@ export function AccountPaymentPanel({ lang }: { lang: Lang }) {
     {account && !validAccountId(account) && <div className="module-foot"><AlertTriangle size={14}/> Account number must be 16 digits.</div>}
     {msg && <div className="module-foot"><Globe2 size={14}/> {msg}</div>}
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
-      {PLANS.map(p => <button key={p.id} className="outline" style={{ width: "auto", marginTop: 0 }} disabled title={PAYMENT_NOTE}>
+      {PLANS.map(p => <button key={p.id} className="outline" style={{ width: "auto", marginTop: 0 }} title={PAYMENT_NOTE}
+        onClick={() => setMsg(`${p.label}: ${PAYMENT_NOTE} Free tunnels on the Overview Connect button work today.`)}>
         {p.label} — {p.priceNote} (not open)</button>)}
     </div>
     <div className="module-foot"><AlertTriangle size={14}/> {PAYMENT_NOTE}</div>

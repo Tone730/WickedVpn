@@ -91,8 +91,9 @@ export function LayersPanel({ lang }: { lang: Lang }) {
       ? `✅ ${bridgesCheck.lines.length} bridge line(s): ${bridgesCheck.transports.join(", ")}`
       : `⛔ ${bridgesCheck.errors.join("; ")}`}
       {bridgesCheck.warnings.map(w => <span key={w} className="muted"> ⚠️ {w}</span>)}</p>}
-    <button disabled={!bridgesCheck?.ok}
-      onClick={() => layerCallArg("torStartBridges", bridges)}>{t12(lang, "startBridges")}</button>
+    <button onClick={() => bridgesCheck?.ok
+      ? layerCallArg("torStartBridges", bridges)
+      : setServiceMsg("Paste valid Tor bridge lines first (get them from the official bridges page above) — then this starts bundled Tor with them. Nothing was started.")}>{t12(lang, "startBridges")}</button>
     <h4>WARP</h4>
     <button onClick={async () => { const r = await layerCallArg("warpConnect");
       if (r?.detail) setDetectMsg(parseWarpActionResult(r.detail).note); }}>{t12(lang, "warpConnect")}</button>{" "}

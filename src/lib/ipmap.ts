@@ -47,10 +47,14 @@ export function parseIpLookup(raw: unknown, source: string, at = Date.now()): Ip
     asn: str(r.asn ?? (r.connection?.asn ? `AS${r.connection.asn}` : ""), 24),
   };
 }
-export const pinFor = (info: Pick<IpInfo, "lat" | "lon">) => project(info.lat, info.lon);
-/** Quadratic arc between two pins (SVG path, viewBox 0 0 100 50). */
+/** Pin in 100x50 world-map coords (same projection as worldmap.projectMap). */
+export const pinFor = (info: Pick<IpInfo, "lat" | "lon">) => ({
+  x: ((Math.max(-180, Math.min(180, info.lon)) + 180) / 360) * 100,
+  y: ((90 - Math.max(-90, Math.min(90, info.lat))) / 180) * 50,
+});
+/** Quadratic arc between two map pins (SVG path, viewBox 0 0 100 50). */
 export function arcPath(a: { x: number; y: number }, b: { x: number; y: number }): string {
-  const ax = a.x, ay = a.y / 2, bx = b.x, by = b.y / 2;
+  const ax = a.x, ay = a.y, bx = b.x, by = b.y;
   const mx = (ax + bx) / 2, my = Math.min(ay, by) - Math.max(4, Math.abs(bx - ax) * 0.25);
   return `M ${ax.toFixed(2)} ${ay.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${bx.toFixed(2)} ${by.toFixed(2)}`;
 }

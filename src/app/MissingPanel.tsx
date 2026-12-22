@@ -12,7 +12,7 @@ export default function MissingPanel({lang,locations=[]}:{lang:string;locations?
   <p>One-tap best real server, search/filter, data-quota warnings, local IP-free history, tray quick actions.</p></div>
   <span className="data-tag">v0.4.9</span></div>
   <div className="setting-row"><span><b>Quick connect:</b> {qc.pick?`${qc.pick.city||qc.pick.id} (score ${qc.score})`:"no real server yet"}<br/><small>{qc.note}</small></span>
-   <button className="outline" disabled={!qc.pick} onClick={()=>setOut("Connect via Tunnel panel to "+(qc.pick?.city||qc.pick?.id)+" — handshake + IP check prove it.")}>Pick</button></div>
+   <button className="outline" onClick={()=>setOut(qc.pick?"Connect via Tunnel panel to "+(qc.pick.city||qc.pick.id)+" — handshake + IP check prove it.":"No real Wicked server yet, so quick-connect has nothing honest to pick. Use Connect on Overview — 28 free tunnels (Proton/Windscribe/hide.me config, Tor, WARP, home server…) are clickable there.")}>Pick</button></div>
   <h3><Search size={15}/> Search servers</h3>
   <input value={q} onChange={e=>setQ(e.target.value)} placeholder="City or country" aria-label="Search servers"/>
   <p><small>{found.length} match(es){found.some((l:any)=>l.sample)?" — samples labeled, never faked as real":""}. Sorted by latency.</small></p>
