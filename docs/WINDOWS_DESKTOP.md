@@ -23,6 +23,15 @@ npm run desktop:dist
 
 The installer output is written to `release/`.
 
+Packaging copies `service-publish/` to `resources/service`, `wintun/` to
+`resources/wintun`, and the service install/uninstall scripts to
+`resources/scripts` (electron-builder `extraResources`). Both folders currently
+contain only a placeholder README: publish Wicked Core into `service-publish/`
+and place the official signed `wintun.dll` in `wintun/` before a real installer
+build. Until then an installed build honestly reports SERVICE UNAVAILABLE.
+The app icon ships as `build/icon.ico.b64` and is decoded by
+`scripts/decode-icon.cjs` during `desktop:build` / `desktop:dist`.
+
 ## Security boundary
 
 - Renderer has no Node integration.
@@ -46,6 +55,6 @@ The script sets the allowed desktop user's SID, registers automatic startup and 
 ## Current limitations
 
 - This is a desktop shell and service-bridge foundation, not a production installer.
-- Service packaging, WinTun deployment, secure credential storage and signing remain incomplete.
+- Service/WinTun packaging slots exist but ship placeholders only; secure credential storage and signing remain incomplete.
 - The VpnHood engine currently fails closed because persistent firewall lockdown is not implemented and verified.
 - No real server catalog or live tunnel validation exists. Do not distribute this prototype as a working VPN.

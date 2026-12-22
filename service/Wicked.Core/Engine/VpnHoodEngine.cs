@@ -1,3 +1,5 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Wicked.Core.Contracts;
@@ -130,6 +132,7 @@ public sealed class VpnHoodEngine(
         var folder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "WickedVPN");
         Directory.CreateDirectory(folder);
+        RestrictToSystemAndAdministrators(folder, isDirectory: true);
         var path = Path.Combine(folder, "client-id");
         if (File.Exists(path))
         {
@@ -142,7 +145,36 @@ public sealed class VpnHoodEngine(
         var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         File.WriteAllText(tempPath, clientId, Encoding.UTF8);
         File.Move(tempPath, path, overwrite: true);
+        RestrictToSystemAndAdministrators(path, isDirectory: false);
         return clientId;
+    }
+
+    // ProgramData defaults let other local users read/replace files. The
+    // client-id is not a credential, but a replaced ID breaks device identity,
+    // so lock folder and file to SYSTEM + Administrators like the vault.
+    private static void RestrictToSystemAndAdministrators(string path, bool isDirectory)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        if (isDirectory)
+        {
+            var security = new DirectorySecurity();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            var inheritance = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+            security.AddAccessRule(new FileSystemAccessRule(system, FileSystemRights.FullControl, inheritance, PropagationFlags.None, AccessControlType.Allow));
+            security.AddAccessRule(new FileSystemAccessRule(admins, FileSystemRights.FullControl, inheritance, PropagationFlags.None, AccessControlType.Allow));
+            new DirectoryInfo(path).SetAccessControl(security);
+        }
+        else
+        {
+            var security = new FileSecurity();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            security.AddAccessRule(new FileSystemAccessRule(system, FileSystemRights.FullControl, AccessControlType.Allow));
+            security.AddAccessRule(new FileSystemAccessRule(admins, FileSystemRights.FullControl, AccessControlType.Allow));
+            new FileInfo(path).SetAccessControl(security);
+        }
     }
 
     private async Task DisposeClientAsync()
@@ -150,10 +182,23 @@ public sealed class VpnHoodEngine(
         // Detach references before awaiting disposal so a throwing DisposeAsync
         // cannot leave a half-disposed client eligible for accidental reuse.
         var client = _client;
+        var adapter = _adapter;
         _client = null;
         _adapter = null;
-        if (client is not null)
-            await client.DisposeAsync();
+        try
+        {
+            if (client is not null)
+                await client.DisposeAsync();
+        }
+        finally
+        {
+            // The adapter owns the WinTun handle; leaking it can leave a stale
+            // adapter behind after disconnect or a failed connect.
+            if (adapter is IAsyncDisposable asyncAdapter)
+                await asyncAdapter.DisposeAsync();
+            else if (adapter is IDisposable disposableAdapter)
+                disposableAdapter.Dispose();
+        }
     }
 
     public async ValueTask DisposeAsync()

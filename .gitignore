@@ -10,3 +10,22 @@ coverage/
 Thumbs.db
 .vscode/
 .idea/
+
+# Build outputs
+bin/
+obj/
+release/
+service-publish/*
+!service-publish/README.txt
+wintun/*
+!wintun/README.txt
+
+# Secrets / credentials
+*.pfx
+*.p12
+*.pem
+*.key
+*secret*
+*credential*
+client-id
+build/icon.ico
