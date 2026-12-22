@@ -38,10 +38,32 @@ test("simple connect wiring: button, sheet, IPC, vault, bundled scripts", () => 
   const vault = read("service/Wicked.Core/Engine/SimpleTunnelVault.cs");
   assert.ok(vault.includes("ProtectedData.Protect") && vault.includes("BuiltinAdministratorsSid"));
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "0.5.9");
+  assert.equal(pkg.version, "0.6.0");
   const res = JSON.stringify(pkg.build.extraResources);
   assert.ok(res.includes("Setup-WickedHomeServer.ps1") && res.includes("Setup-VpnHoodServer.ps1"),
     "home scripts bundled in installer");
   assert.ok(read("server/home-windows/Setup-WickedHomeServer.ps1").includes("wicked-home-peer-lan.conf"));
   assert.ok(read("server/vpnhood/Setup-VpnHoodServer.ps1").includes("vpnhood-access-key.txt"));
+});
+
+test("v0.6.0 audit fixes: consent, allowlist, disconnect, UAC, save, IP, stale, vault", () => {
+  const app = read("src/app/App.tsx");
+  assert.ok(!app.includes("simpleConnect(true)"), "no hard-coded consent");
+  assert.ok(app.includes("autoConsent") && app.includes("simpleDisconnect"));
+  assert.ok(app.includes('setSavedKind("none")'), "stale kind cleared");
+  const svc = read("service/Wicked.Core/Ipc/WickedPipeServer.cs");
+  assert.ok(svc.includes('detail is "ready" or "connected"'), "success allowlist");
+  assert.ok(svc.includes('case "simple-disconnect"'));
+  assert.ok(svc.includes("64 * 1024"), "frame fits OpenVPN configs");
+  const vault = read("service/Wicked.Core/Engine/SimpleTunnelVault.cs");
+  assert.ok(vault.includes("ProxyKinds") && vault.includes("GetByteCount"));
+  assert.ok(vault.includes("corrupt vault"), "Load never throws");
+  const main = read("electron/main.cjs");
+  assert.ok(main.includes("taskkill.exe"), "timeout kills elevated tree");
+  assert.ok(main.includes("60000"), "save size by encoded bytes");
+  const panel = read("src/app/SimpleConnectPanel.tsx");
+  assert.ok(panel.includes("AbortSignal.timeout(4000)"), "IP lookup timeout");
+  assert.ok(panel.includes("saveFailed"), "save failure shown");
+  assert.ok(panel.includes("needBridge"), "bridge checked");
+  assert.equal(JSON.parse(read("package.json")).version, "0.6.0");
 });

@@ -31,6 +31,7 @@ export function importSettings(data:any){
  for(const [k,v] of Object.entries(data.settings)){ if(!SECRET.test(k)) clean[k]=v; }
  return {ok:true,settings:clean,note:"Review settings after import; automation toggles stay as exported (OFF unless you turned them on)."};}
 export const RELEASE_LEDGER=[
+ {v:"0.6.0",what:"Simple Connect audit fixes: consent, honest success, simple disconnect, UAC quoting, large-config save, IP retry, stale-kind, vault hardening"},
  {v:"0.5.9",what:"SIMPLE CONNECT: big CONNECT auto-connects saved tunnel or opens 3-choice sheet (home server one-click UAC, import config, Tor/WARP); Simple mode default, advanced hidden"},
  {v:"0.5.8",what:"SERVER SETUP every way: home Windows WG+VpnHood one-click, Oracle/VPS/proxy/Replit routes, VpnHood audit, real proof (ss/Xray/backend PASS)"},
  {v:"0.5.7",what:"System proxy save/restore, split-tunnel staging, multi-hop chains, profiles, schedule OFF, own-proxy server pack"},

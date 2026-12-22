@@ -57,9 +57,9 @@ test("port-forward, dedicated IP, categories, updater, providers", () => {
   assert.ok(MORE_PROVIDERS.length >= 10);
   assert.ok(MORE_PROVIDERS.every(p => p.url.startsWith("https://") && p.warning.length > 0));
 });
-test("wiring: panel mounted + version 0.5.9", () => {
+test("wiring: panel mounted + version 0.6.0", () => {
   const app = readFileSync(new URL("../../src/app/App.tsx", import.meta.url), "utf8");
   assert.ok(app.includes("Methods6Panel"));
   const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.version, "0.5.9");
+  assert.equal(pkg.version, "0.6.0");
 });

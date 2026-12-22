@@ -23,7 +23,7 @@ public sealed class WickedPipeServer(
     ILogger<WickedPipeServer> logger) : BackgroundService
 {
     public const string PipeName = "WickedVpn.Control.v1";
-    private const int MaxMessageBytes = 16 * 1024;
+    private const int MaxMessageBytes = 64 * 1024;
     private const int MaxCommandCharacters = 32;
     private const int MaxProfileIdCharacters = 128;
     private const int MaxCredentialReferenceCharacters = 128;
@@ -626,7 +626,24 @@ public sealed class WickedPipeServer(
                         detail = kind;
                     }
                     else detail = "invalid";
-                    var ok = detail is not ("invalid" or "not-bundled" or "not-installed" or "faulted");
+                    // v0.6.0: never false-success. Poll non-engine kinds
+                    // until ready/connected or a terminal state.
+                    for (var i = 0; i < 30 && detail is "starting" or "connecting" or "unknown"; i++)
+                    {
+                        await Task.Delay(1000, cancellationToken);
+                        detail = kind switch
+                        {
+                            "tor" => externalLayers.TorStatus(),
+                            "openvpn" => externalLayers.OpenVpnStatus(),
+                            "amnezia" => await externalLayers.AmneziaStatusAsync(cancellationToken),
+                            "warp" => await externalLayers.WarpStatusAsync(cancellationToken),
+                            _ when kind.StartsWith("proxy:", StringComparison.Ordinal) =>
+                                await externalLayers.ProxyStatusAsync(kind[6..], cancellationToken),
+                            _ => detail,
+                        };
+                    }
+                    var ok = detail is "ready" or "connected" or "wireguard"
+                        or "home-wireguard" or "vpnhood";
                     response = new IpcResponse(ok, "simple-connect",
                         kind.Contains("wireguard") ? wireGuardEngine.Status : engine.Status,
                         ok ? null : "SIMPLE_CONNECT_FAILED", detail);
@@ -634,6 +651,20 @@ public sealed class WickedPipeServer(
                     response = new IpcResponse(false, "simple-connect", wireGuardEngine.Status, "HANDSHAKE_TIMEOUT");
                 } catch (Exception) {
                     response = new IpcResponse(false, "simple-connect", engine.Status, "SIMPLE_CONNECT_FAILED");
+                }
+                break;
+            case "simple-disconnect":
+                // v0.6.0: stop non-engine kinds too (Tor/proxy/WARP/OpenVPN/
+                // Amnezia) so CONNECT always has a real stop path.
+                try {
+                    externalLayers.StopTor(); externalLayers.StopOpenVpn();
+                    await externalLayers.StopAmneziaAsync(cancellationToken);
+                    await externalLayers.WarpDisconnectAsync(cancellationToken);
+                    foreach (var pk in new[] { "shadowsocks", "xray", "hysteria", "wstunnel", "chisel", "dnscrypt" })
+                        externalLayers.StopProxy(pk);
+                    response = new IpcResponse(true, "simple-disconnect", engine.Status, null, "stopped");
+                } catch {
+                    response = new IpcResponse(false, "simple-disconnect", engine.Status, "SIMPLE_DISCONNECT_FAILED");
                 }
                 break;
             case "home-peer-connect":

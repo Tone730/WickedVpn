@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   homePeerConnect: () => ipcRenderer.invoke("wicked:home-peer-connect"),
   vpnhoodProvisionFile: () => ipcRenderer.invoke("wicked:vpnhood-provision-file"),
   simpleStatus: () => ipcRenderer.invoke("wicked:simple-status"),
+  simpleDisconnect: () => ipcRenderer.invoke("wicked:simple-disconnect"),
   simpleSave: (kind, config) => ipcRenderer.invoke("wicked:simple-save", String(kind ?? ""), String(config ?? "")),
   simpleConnect: (consent) => ipcRenderer.invoke("wicked:simple-connect", consent === true),
   simpleForget: () => ipcRenderer.invoke("wicked:simple-forget")
