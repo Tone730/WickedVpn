@@ -11,6 +11,7 @@ test("WireGuard installer applies the requested UDP port consistently", () => {
   assert.match(install, /PORT="\$\{1:-51820\}"/);
   assert.match(install, /ListenPort = \$PORT/);
   assert.match(install, /__PORT__/);
+  assert.match(install, /ufw route allow in on wg0 out on "\$IFACE"/);
   assert.match(nft, /__IFACE__/);
   assert.match(oneClick, /install\.sh" "\$PORT"/);
 });
