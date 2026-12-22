@@ -1,7 +1,7 @@
 // Zero-dependency HTTP server. DATA_FILE=/path/data.json persists grants across restarts.
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
-import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup, verifyStripeWebhook, verifyPayPalWebhook, handlePaymentEvent, adminPayments, reportServerHealth, adminHealth, pickServer, createTicket, userTickets, replyTicket, adminTickets, adminTicketAction, requestConnection, userPortForward, releasePortForward, portForwardSyncPlan, adminPortForwards, hashAccount } from "./core.mjs";
+import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup, verifyStripeWebhook, verifyPayPalWebhook, handlePaymentEvent, adminPayments, reportServerHealth, adminHealth, pickServer, createTicket, userTickets, replyTicket, adminTickets, adminTicketAction, requestConnection, userPortForward, releasePortForward, portForwardSyncPlan, adminPortForwards, hashAccount, transparencyReport, warrantCanary, recordLegalRequest, rejectPersonalFields } from "./core.mjs";
 import { sendSmtp } from "./smtp.mjs";
 let store = createStore();
 const dataFile = process.env.DATA_FILE;
@@ -54,6 +54,8 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/directory") return send(res,200,directoryOf(store));
   if (req.method === "GET" && url.pathname === "/directory/best") { const r=pickServer(store,{country:url.searchParams.get("country")||undefined,city:url.searchParams.get("city")||undefined,kind:url.searchParams.get("kind")||undefined}); return send(res,r.ok?200:404,r); }
   if (req.method === "GET" && url.pathname === "/access/public-key") return send(res,200,accessPublicKey(store,process.env));
+  if (req.method === "GET" && url.pathname === "/transparency") return send(res,200,transparencyReport(store));
+  if (req.method === "GET" && url.pathname === "/warrant-canary") return send(res,200,warrantCanary(process.env));
   if (req.method === "GET" && url.pathname === "/plans") return send(res,200,{ok:true,payments:"not-open",plans:Object.values(PLANS),note:"Planned pricing — nobody is charged until checkout + real locations are live."});
   if (req.method === "GET" && url.pathname === "/metrics") {
     const mt = process.env.METRICS_TOKEN;
@@ -85,12 +87,13 @@ const server = createServer(async (req, res) => {
     if (url.pathname === "/admin/log.csv") return send(res,200,logCsv(store),"text/csv");
     return send(res,404,{ok:false,error:"Not found."});
   }
-  const posts=["/account","/account/verify","/account/device","/account/device/remove","/account/referral","/account/access-token","/account/access/verify","/admin/plan","/admin/action","/admin/bulk","/admin/server","/admin/usage","/admin/settings","/admin/peers","/admin/peer-sync","/admin/security/ack","/admin/security/ack-all","/admin/security/unlock","/admin/group","/admin/invite","/admin/invite/revoke","/account/invite/redeem","/admin/backup/restore","/admin/alerts/test","/admin/outbox/flush","/webhooks/stripe","/webhooks/paypal","/support/ticket","/support/tickets","/support/reply","/admin/ticket","/admin/server-health","/account/connect","/account/port-forward","/account/port-forward/release","/admin/port-forward-sync"];
+  const posts=["/account","/account/verify","/account/device","/account/device/remove","/account/referral","/account/access-token","/account/access/verify","/admin/plan","/admin/action","/admin/bulk","/admin/server","/admin/usage","/admin/settings","/admin/peers","/admin/peer-sync","/admin/security/ack","/admin/security/ack-all","/admin/security/unlock","/admin/group","/admin/invite","/admin/invite/revoke","/account/invite/redeem","/admin/backup/restore","/admin/alerts/test","/admin/outbox/flush","/webhooks/stripe","/webhooks/paypal","/support/ticket","/support/tickets","/support/reply","/admin/ticket","/admin/server-health","/account/connect","/account/port-forward","/account/port-forward/release","/admin/port-forward-sync","/admin/legal-request"];
   if (req.method === "POST" && posts.includes(url.pathname)) {
     let raw=""; const maxBody = url.pathname==="/admin/backup/restore" ? 5_000_000 : url.pathname.startsWith("/webhooks/") ? 262144 : 8192; req.on("data",c=>{raw+=c; if(raw.length>maxBody) req.destroy();});
     req.on("end",async ()=>{
-      if (url.pathname === "/account"){ const r={ok:true,...createAccount(store)}; queueNotification(store,"account-created","pending"); save(); return send(res,201,r); }
       let body={}; try{body=JSON.parse(raw||"{}");}catch{}
+      if (url.pathname === "/account"){ const chk=rejectPersonalFields(body); if(!chk.ok) return send(res,400,chk);
+        const r={ok:true,...createAccount(store,undefined,body)}; queueNotification(store,"account-created","pending"); save(); return send(res,201,r); }
       let result;
       if (url.pathname === "/webhooks/stripe") {
         const v = verifyStripeWebhook(raw, req.headers["stripe-signature"], process.env.STRIPE_WEBHOOK_SECRET);
@@ -139,6 +142,7 @@ const server = createServer(async (req, res) => {
         else if (url.pathname === "/admin/ticket") result=adminTicketAction(store,body.ticketId,body.action,body);
         else if (url.pathname === "/admin/server-health") result=reportServerHealth(store,body.serverId,body);
         else if (url.pathname === "/admin/port-forward-sync") result=portForwardSyncPlan(store,body.serverId);
+        else if (url.pathname === "/admin/legal-request") result=recordLegalRequest(store,body);
         else result=adminBulk(store,body.action,body.filter||{},body);
       }
       else result=verifyAccount(store,body.accountNumber);
