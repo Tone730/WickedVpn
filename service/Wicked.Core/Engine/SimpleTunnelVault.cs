@@ -18,7 +18,7 @@ public static class SimpleTunnelVault
 {
     public static readonly string[] AllowedKinds =
         ["wireguard", "openvpn", "amnezia", "home-wireguard", "vpnhood", "tor", "warp"];
-    private const int MaximumBytes = 16 * 1024;
+    private const int MaximumBytes = 48 * 1024;
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("WickedVPN|SimpleTunnel|v1");
 
     private static string SecretPath()
@@ -27,14 +27,18 @@ public static class SimpleTunnelVault
         return Path.Combine(root, "WickedVPN", "Secrets", "simple-tunnel.dpapi");
     }
 
+    private static readonly string[] ProxyKinds =
+        ["shadowsocks", "xray", "hysteria", "wstunnel", "chisel", "dnscrypt"];
     public static bool IsAllowedKind(string kind) =>
-        AllowedKinds.Contains(kind) || kind.StartsWith("proxy:", StringComparison.Ordinal);
+        AllowedKinds.Contains(kind) ||
+        (kind.StartsWith("proxy:", StringComparison.Ordinal) &&
+         ProxyKinds.Contains(kind[6..]));
 
     public static void Save(string kind, string config)
     {
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("DPAPI vault requires Windows.");
-        if (!IsAllowedKind(kind) || config.Length > MaximumBytes)
+        if (!IsAllowedKind(kind) || Encoding.UTF8.GetByteCount(config) > MaximumBytes)
             throw new ArgumentException("Invalid saved tunnel.");
         var json = JsonSerializer.Serialize(new { kind, config });
         var clear = Encoding.UTF8.GetBytes(json);
@@ -58,6 +62,10 @@ public static class SimpleTunnelVault
     public static (string Kind, string Config)? Load()
     {
         if (!OperatingSystem.IsWindows()) return null;
+        try { return LoadInner(); } catch { return null; } // corrupt vault = no tunnel, never throw
+    }
+    private static (string Kind, string Config)? LoadInner()
+    {
         var path = SecretPath();
         if (!File.Exists(path)) return null;
         var encrypted = File.ReadAllBytes(path);

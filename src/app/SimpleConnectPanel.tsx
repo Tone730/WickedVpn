@@ -9,7 +9,7 @@ import type { Lang } from "../lib/enhance2";
 // sheet when nothing is saved; every choice finishes by connecting itself
 // and checking whether the IP actually moved. Plain words, retry on error.
 export function SimpleConnectPanel({ lang, onConnected }: {
-  lang: Lang; onConnected: () => void;
+  lang: Lang; onConnected: (kind: string) => void;
 }) {
   const [busy, setBusy] = useState("");
   const [step, setStep] = useState("");
@@ -23,7 +23,8 @@ export function SimpleConnectPanel({ lang, onConnected }: {
   const lookupIp = async (): Promise<IpInfo | null> => {
     for (const ep of IP_LOOKUP_ENDPOINTS) {
       try {
-        const r = await fetch(ep.url, { cache: "no-store" });
+        const r = await fetch(ep.url, { cache: "no-store",
+          signal: AbortSignal.timeout(4000) });
         const info = parseIpLookup(await r.json(), ep.id);
         if (info) return info;
       } catch { /* next endpoint */ }
@@ -32,7 +33,12 @@ export function SimpleConnectPanel({ lang, onConnected }: {
   };
   const checkIp = async (before: IpInfo | null) => {
     setStep(ts(lang, "stepIp"));
-    const after = await lookupIp();
+    let after: IpInfo | null = null;
+    for (let i = 0; i < 5; i++) { // tunnel may need a few seconds
+      after = await lookupIp();
+      if (after && before && after.ip !== before.ip) break;
+      if (i < 4) await new Promise(r => setTimeout(r, 2000));
+    }
     if (!after) { setMsg(ts(lang, "ipUnknown")); return; }
     const v = tunnelHealth({ beforeIp: before?.ip ?? null, afterIp: after.ip, afterCountry: after.country });
     setMsg(v.verdict === "protected" ? `${ts(lang, "ipMoved")} ${after.ip} (${after.city}, ${after.country})`
@@ -51,7 +57,13 @@ export function SimpleConnectPanel({ lang, onConnected }: {
     return r;
   };
   const save = async (kind: string, config: string) => {
-    try { await d()?.simpleSave?.(kind, config); } catch { /* connect already worked; saving is best-effort */ }
+    try {
+      const r = await d()?.simpleSave?.(kind, config);
+      if (!r || r.success === false) setMsg(m => `${m} ${ts(lang, "saveFailed")}`.trim());
+    } catch { setMsg(m => `${m} ${ts(lang, "saveFailed")}`.trim()); }
+  };
+  const needBridge = () => {
+    if (!d()?.simpleSave) throw Object.assign(new Error("bridge"), { code: "SERVICE_UNAVAILABLE" });
   };
 
   const home = () => run("home", async () => {
@@ -69,12 +81,13 @@ export function SimpleConnectPanel({ lang, onConnected }: {
       must(await d().vpnhoodConnect(true));
       await save("vpnhood", "");
     }
-    onConnected();
+    onConnected(homeKind === "wireguard" ? "home-wireguard" : "vpnhood");
     await checkIp(before);
     setMsg(m => `${m} ${ts(lang, "routerNote")}`);
   });
 
   const importFile = (f: File) => run("import", async () => {
+    needBridge();
     const text = await f.text();
     const v = validateImport(text);
     if (!v.ok || !v.connectVia) throw Object.assign(new Error(v.detail), { plain: `${ts(lang, "errConfig")} ${v.detail}` });
@@ -86,16 +99,17 @@ export function SimpleConnectPanel({ lang, onConnected }: {
     else if (v.connectVia === "openVpnStart") { must(await d().openVpnStart(text)); await save("openvpn", text); }
     else if (v.connectVia === "amneziaStart") { must(await d().amneziaStart(text)); await save("amnezia", text); }
     else throw Object.assign(new Error(v.connectVia), { code: "INVALID_CONFIG" });
-    onConnected();
+    onConnected(proxyKind ? `proxy:${proxyKind}` : v.connectVia);
     await checkIp(before);
   });
 
   const free = (kind: "tor" | "warp") => run(kind, async () => {
+    needBridge();
     const before = await lookupIp();
     setStep(ts(lang, "stepConnect"));
     must(kind === "tor" ? await d().torStart() : await d().warpConnect());
     await save(kind, "");
-    onConnected();
+    onConnected(kind);
     await checkIp(before);
   });
 

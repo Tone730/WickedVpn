@@ -230,13 +230,13 @@ ipcMain.handle("wicked:home-setup", async (event, kind, consent) => {
   if (!script)
     return { success: false, command: "home-setup", errorCode: "SETUP_SCRIPT_NOT_BUNDLED" };
   const ps = `try { $p = Start-Process powershell -Verb RunAs -Wait -PassThru ` +
-    `-ArgumentList '-ExecutionPolicy','Bypass','-File','${script.replace(/'/g, "''")}'; exit $p.ExitCode } ` +
+    `-ArgumentList '-ExecutionPolicy','Bypass','-File','\"${script.replace(/'/g, "''")}\"'; exit $p.ExitCode } ` +
     `catch { exit 1223 }`; // 1223 = user cancelled the UAC prompt
   return new Promise(resolve => {
     const child = spawn("powershell.exe",
       ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
       { windowsHide: true });
-    const timer = setTimeout(() => { child.kill(); resolve(
+    const timer = setTimeout(() => { try { require("node:child_process").spawn("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"]); } catch { child.kill(); } resolve(
       { success: false, command: "home-setup", errorCode: "SETUP_TIMEOUT" }); }, 600000);
     child.on("error", () => { clearTimeout(timer); resolve(
       { success: false, command: "home-setup", errorCode: "SETUP_LAUNCH_FAILED" }); });
@@ -248,6 +248,7 @@ ipcMain.handle("wicked:home-setup", async (event, kind, consent) => {
 });
 for (const [channel, command, timeout] of [
   ["wicked:simple-status", "simple-status", 10000],
+  ["wicked:simple-disconnect", "simple-disconnect", 30000],
   ["wicked:simple-forget", "simple-forget", 10000],
   ["wicked:home-peer-connect", "home-peer-connect", 60000],
   ["wicked:vpnhood-provision-file", "vpnhood-provision-file", 30000],
@@ -260,7 +261,7 @@ for (const [channel, command, timeout] of [
 ipcMain.handle("wicked:simple-save", async (event, kind, config) => {
   assertTrustedFrame(event);
   if (typeof kind !== "string" || kind.length > 40 ||
-      typeof config !== "string" || config.length > 13000)
+      typeof config !== "string" || Buffer.byteLength(JSON.stringify({kind,config}),"utf8") > 60000)
     return { success: false, command: "simple-save", errorCode: "INVALID_REQUEST" };
   return requestService({ command: "simple-save",
     layerConfig: JSON.stringify({ kind, config }) }, 15000);
