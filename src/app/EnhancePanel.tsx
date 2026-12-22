@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Activity, Download, Globe2, Plus, RefreshCw, ScrollText, Trash2, Upload } from "lucide-react";
 import { appendLog, compareVersions, DDNS_PROVIDERS, ddnsUpdateUrl, exportSettings, makeLogEntry, parseImportedSettings, sanitizeSplitTunnel, sparklinePoints, statsSummary, validateDdnsHost, type LogEntry, type SplitTunnel, type StatSample } from "../lib/enhance";
 
-export const APP_VERSION = "0.2.3";
+export const APP_VERSION = "0.2.4";
 function load<T>(key: string, fallback: T): T { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } }
 export function logEvent(level: LogEntry["level"], message: string) {
   try { localStorage.setItem("wicked.logs", JSON.stringify(appendLog(load<LogEntry[]>("wicked.logs", []), makeLogEntry(level, message)))); } catch {}
