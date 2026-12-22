@@ -1,5 +1,17 @@
 export {};
 
+type ServiceResponse = {
+  success: boolean;
+  command: string;
+  status: {
+    phase: "disconnected" | "connecting" | "connected" | "disconnecting" | "faulted";
+    profileId: string | null;
+    updatedAt: string;
+    safeErrorCode: string | null;
+  };
+  errorCode: string | null;
+};
+
 declare global {
   interface Window {
     wickedDesktop?: {
@@ -14,8 +26,8 @@ declare global {
         };
         errorCode: string | null;
       }>;
-      connect: (profileId: string) => Promise<unknown>;
-      disconnect: () => Promise<unknown>;
+      connect: (profileId: string) => Promise<ServiceResponse>;
+      disconnect: () => Promise<ServiceResponse>;
     };
   }
 }

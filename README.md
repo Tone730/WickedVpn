@@ -57,7 +57,7 @@ Wicked's DDoS architecture will put public ingress behind a provider edge that s
 ## Run locally
 
 ```powershell
-npm install
+npm ci
 npm run desktop:dev
 ```
 

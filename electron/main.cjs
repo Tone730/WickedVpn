@@ -90,11 +90,11 @@ ipcMain.handle("wicked:connect", async (event, profileId) => {
     command: "connect",
     profileId,
     accessKeyReference: "vault:VpnHoodAccessKey"
-  }, 30000);
+  }, 45000); // service request budget is 30s; outlast it so its real error wins
 });
 ipcMain.handle("wicked:disconnect", async event => {
   assertTrustedFrame(event);
-  return requestService({ command: "disconnect" }, 15000);
+  return requestService({ command: "disconnect" }, 45000);
 });
 
 function createWindow() {
@@ -121,12 +121,26 @@ function createWindow() {
     if (!trusted) event.preventDefault();
   });
 
+  mainWindow = win;
+  win.on("closed", () => { if (mainWindow === win) mainWindow = null; });
   if (isDev) win.loadURL(DEV_ORIGIN);
   else win.loadFile(path.join(__dirname, "../dist/index.html"));
 }
 
-app.whenReady().then(() => {
+let mainWindow = null;
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+  app.whenReady().then(() => {
   createWindow();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
-});
+  });
+}
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });

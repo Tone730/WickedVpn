@@ -80,12 +80,22 @@ public sealed class WickedPipeServer(
 
         logger.LogInformation("Wicked VPN control pipe is starting with an explicit client SID ACL.");
 
+        // Several instances: one long connect must not block status polling.
+        const int workerCount = 4;
+        var workers = Enumerable.Range(0, workerCount)
+            .Select(_ => RunWorkerAsync(security, workerCount, stoppingToken))
+            .ToArray();
+        await Task.WhenAll(workers);
+    }
+
+    private async Task RunWorkerAsync(PipeSecurity security, int maxInstances, CancellationToken stoppingToken)
+    {
         while (!stoppingToken.IsCancellationRequested)
         {
             await using var pipe = NamedPipeServerStreamAcl.Create(
                 PipeName,
                 PipeDirection.InOut,
-                maxNumberOfServerInstances: 1,
+                maxNumberOfServerInstances: maxInstances,
                 PipeTransmissionMode.Byte,
                 PipeOptions.Asynchronous,
                 inBufferSize: 4096,
@@ -137,7 +147,11 @@ public sealed class WickedPipeServer(
         sid.IsWellKnown(WellKnownSidType.AuthenticatedUserSid) ||
         sid.IsWellKnown(WellKnownSidType.BuiltinUsersSid) ||
         sid.IsWellKnown(WellKnownSidType.InteractiveSid) ||
-        sid.IsWellKnown(WellKnownSidType.BuiltinGuestsSid);
+        sid.IsWellKnown(WellKnownSidType.BuiltinGuestsSid) ||
+        sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) ||
+        sid.IsWellKnown(WellKnownSidType.LocalServiceSid) ||
+        sid.IsWellKnown(WellKnownSidType.NetworkServiceSid) ||
+        sid.IsWellKnown(WellKnownSidType.AnonymousSid);
 
     private static bool ContainsControlCharacters(string value)
     {
