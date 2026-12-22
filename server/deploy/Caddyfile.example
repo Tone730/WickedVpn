@@ -1,0 +1,4 @@
+# Automatic HTTPS for the backend. Replace the domain, point DNS at the server.
+backend.example.com {
+	reverse_proxy 127.0.0.1:8080
+}

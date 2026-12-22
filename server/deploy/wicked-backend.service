@@ -1,0 +1,19 @@
+[Unit]
+Description=Wicked VPN backend (anonymous accounts/admin)
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=wicked
+WorkingDirectory=/opt/wicked-vpn/server/backend
+EnvironmentFile=/etc/wicked-vpn/backend.env
+ExecStart=/usr/bin/node index.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/wicked-vpn
+[Install]
+WantedBy=multi-user.target

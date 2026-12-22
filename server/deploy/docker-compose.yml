@@ -1,11 +1,22 @@
-# Backend only (account/plans/admin). WireGuard needs host networking +
+# Backend only (accounts/plans/admin). WireGuard needs host networking +
 # NET_ADMIN — use one-click.sh on the host for the tunnel server.
+# Put real secrets in server/deploy/.env (copy .env.example). Never commit .env.
 services:
   backend:
     image: node:22-alpine
     working_dir: /app
-    volumes: ["../backend:/app"]
+    volumes:
+      - "../backend:/app:ro"
+      - "wicked-data:/data"
     command: node index.mjs
-    environment: ["PORT=8080", "ADMIN_TOKEN=${ADMIN_TOKEN:?set ADMIN_TOKEN}"]
+    env_file: [".env"]
+    environment: ["PORT=8080", "DATA_FILE=/data/data.json"]
     ports: ["8080:8080"]
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  wicked-data:

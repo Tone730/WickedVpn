@@ -6,3 +6,13 @@ services:
     buildCommand: "true"
     startCommand: node index.mjs
     rootDir: server/backend
+    healthCheckPath: /health
+    envVars:
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: ACCESS_PRIVATE_KEY_B64
+        sync: false
+      # DATA_FILE needs a paid persistent disk on Render; on free tier
+      # grants reset on restart — honest limit, fine for beta only.
+      - key: DATA_FILE
+        value: /tmp/wicked-data.json
