@@ -14,6 +14,7 @@ import { TunnelPanel } from "./TunnelPanel";
 import { IpMapPanel } from "./IpMapPanel";
 import { FreeRoutesPanel } from "./FreeRoutesPanel";
 import { BackupPanel } from "./BackupPanel";
+import { LayersPanel } from "./LayersPanel";
 import { t, sanitizeLang, matchShortcut, type Lang } from "../lib/enhance2";
 import { SAMPLE_LOCATIONS, rankLocations, validateDirectory, type VpnLocation } from "../lib/vpn-core";
 import { sanitizeIdList, toggleFavorite, pushRecent, mergeAutomationRules, shouldAutoConnect } from "../lib/vpn-extras";
@@ -100,7 +101,7 @@ export default function App(){
  {page==="Overview"&&<><IpMapPanel lang={lang} phase={phase} locations={locations} selected={selected} onSelect={selectLocation}/><StatsIpPanel/></>}
  {page==="Locations"&&<><IpMapPanel lang={lang} phase={phase} locations={locations} selected={selected} onSelect={selectLocation}/><LocationMap locations={locations} lang={lang} onSelect={selectLocation}/></>}
  {page==="Security"&&<><LeakSpeedPanel/><SplitTunnelPanel/><ToolsPanel lang={lang}/></>}
- {page==="Settings"&&<><BackupPanel lang={lang}/><FreeRoutesPanel lang={lang}/><TunnelPanel lang={lang}/><SupportPanel/><NetworkPanel lang={lang}/><MethodsPanel lang={lang}/><Enhance5Panel lang={lang}/><Enhance4Panel lang={lang}/><AccountPaymentPanel lang={lang}/><SettingsToolsPanel autoUpdate={settings.autoUpdate} onToggleAutoUpdate={()=>setSettings(s=>({...s,autoUpdate:!s.autoUpdate}))}/><DdnsPanel/><HomeServerPanel/><VpnControls/><AutomationPanel phase={phase} selectedLocationId={selectedId} favoritesCount={favorites.length} recentsCount={recents.length} directoryCount={locations.length} onDirectoryVerified={applyVerifiedDirectory}/></>}
+ {page==="Settings"&&<><LayersPanel lang={lang}/><BackupPanel lang={lang}/><FreeRoutesPanel lang={lang}/><TunnelPanel lang={lang}/><SupportPanel/><NetworkPanel lang={lang}/><MethodsPanel lang={lang}/><Enhance5Panel lang={lang}/><Enhance4Panel lang={lang}/><AccountPaymentPanel lang={lang}/><SettingsToolsPanel autoUpdate={settings.autoUpdate} onToggleAutoUpdate={()=>setSettings(s=>({...s,autoUpdate:!s.autoUpdate}))}/><DdnsPanel/><HomeServerPanel/><VpnControls/><AutomationPanel phase={phase} selectedLocationId={selectedId} favoritesCount={favorites.length} recentsCount={recents.length} directoryCount={locations.length} onDirectoryVerified={applyVerifiedDirectory}/></>}
  <div className="disclaimer"><ShieldCheck size={14}/> {t(lang,"disclaimer")}</div>
  </div>{showOnboarding&&<OnboardingWizard lang={lang} onClose={()=>setShowOnboarding(false)}/>}{showShortcuts&&<ShortcutsDialog lang={lang} onClose={()=>setShowShortcuts(false)}/>}</main></div>
 }
