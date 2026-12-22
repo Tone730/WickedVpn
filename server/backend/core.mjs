@@ -37,7 +37,7 @@ export function verifyAccount(store, number) {
     const a = Buffer.from(key), b = Buffer.from(hash);
     if (a.length === b.length && timingSafeEqual(a, b)) {
       const acct = store.accounts.get(key);
-      acct.lastSeenAt = Date.now(); return { ok: true, plan: effectivePlan(acct), basePlan: acct.plan, status: acct.status ?? "active", access: accessState(acct), trialEndsAt: acct.trialEndsAt ?? null, planExpiresAt: acct.planExpiresAt ?? null, devices: acct.devices,
+      acct.lastSeenAt = Date.now(); return { ok: true, plan: effectivePlan(acct, Date.now(), store), basePlan: acct.plan, status: acct.status ?? "active", access: accessState(acct, Date.now(), store), trialEndsAt: acct.trialEndsAt ?? null, planExpiresAt: acct.planExpiresAt ?? null, devices: acct.devices,
         note: acct.plan === "none" ? "No paid plan — payments are not open yet." : undefined };
     }
   }
@@ -51,7 +51,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.3.0",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.3.1",
     accounts: store.accounts.size, directorySample: true,
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -69,18 +69,18 @@ export function makeRateLimiter(limit = 30, windowMs = 60000) {
 
 // --- Sellable pack v0.2.6: plans, device limits, referrals, admin ---
 export const PLANS = {
-  none:  { id:"none",  priceUsd:0, devices:1,  paid:false },
-  free:  { id:"free",  priceUsd:0, devices:1,  paid:false },
-  basic: { id:"basic", priceUsd:3, devices:5,  paid:true },
-  pro:   { id:"pro",   priceUsd:5, devices:10, paid:true },
+  none:  { id:"none",  priceUsd:0, devices:1,  paid:false, dataLimitBytes:0 },
+  free:  { id:"free",  priceUsd:0, devices:1,  paid:false, dataLimitBytes:10_000_000_000 },
+  basic: { id:"basic", priceUsd:3, devices:5,  paid:true, dataLimitBytes:500_000_000_000 },
+  pro:   { id:"pro",   priceUsd:5, devices:10, paid:true, dataLimitBytes:null },
 };
 export function planOf(acct){ return PLANS[acct?.plan] ?? PLANS.none; }
 export function registerDevice(store, number, deviceId){
   const v = verifyAccount(store, number); if(!v.ok) return v;
   if(!/^[A-Za-z0-9_-]{8,64}$/.test(String(deviceId??""))) return {ok:false,error:"Invalid device id."};
   const acct = store.accounts.get(hashAccount(number));
-  const acc = accessState(acct); if (acc !== "active") return { ok:false, error:`Access ${acc}. Contact admin.`, access: acc };
-  const plan = PLANS[effectivePlan(acct)] ?? PLANS.none;
+  const acc = accessState(acct, Date.now(), store); if (acc !== "active") return { ok:false, error:`Access ${acc}. Contact admin.`, access: acc };
+  const plan = PLANS[effectivePlan(acct, Date.now(), store)] ?? PLANS.none;
   if (plan.id === "none") return { ok:false, error:"No active plan. Contact admin.", access: acc };
   acct.deviceIds ??= new Set();
   if(!acct.deviceIds.has(deviceId) && acct.deviceIds.size >= plan.devices)
@@ -130,17 +130,21 @@ export function adminSetPlan(store, number, plan){
 // --- Full admin panel v0.2.7: users, approve/deny, free grants, plans, trials ---
 export const STATUSES = ["pending","active","denied","suspended"];
 export function userIdOf(hash){ return String(hash).slice(0,12); }
-export function effectivePlan(acct, now = Date.now()){
+const PLAN_RANK = { none:0, free:1, basic:2, pro:3 };
+export function groupOf(store, acct){ return store?.groups?.find(g => g.id === acct?.groupId) ?? null; }
+export function effectivePlan(acct, now = Date.now(), store = null){
   if(!acct) return "none";
   if(acct.trialPlan && acct.trialEndsAt && acct.trialEndsAt > now) return acct.trialPlan;
-  if(acct.planExpiresAt && acct.planExpiresAt <= now) return "none";
-  return acct.plan ?? "none";
+  const candidates = [];
+  if(!(acct.planExpiresAt && acct.planExpiresAt <= now)) candidates.push(acct.plan ?? "none");
+  const g = groupOf(store, acct); if(g?.plan) candidates.push(g.plan);
+  return candidates.sort((a,b)=>(PLAN_RANK[b]??0)-(PLAN_RANK[a]??0))[0] ?? "none";
 }
-export function accessState(acct, now = Date.now()){
+export function accessState(acct, now = Date.now(), store = null){
   if(!acct) return "denied";
   if(acct.status === "denied") return "denied";
   if(acct.status === "suspended") return "suspended";
-  if(acct.planExpiresAt && acct.planExpiresAt <= now && !(acct.trialEndsAt > now)) return "expired";
+  if(acct.planExpiresAt && acct.planExpiresAt <= now && !(acct.trialEndsAt > now) && !groupOf(store,acct)?.plan) return "expired";
   if(acct.status === "pending") return "pending";
   return "active";
 }
@@ -153,12 +157,12 @@ function findAcct(store, ref){
 }
 export function adminListUsers(store, { status, plan, q } = {}, now = Date.now()){
   let users = [...store.accounts.entries()].map(([h,a]) => ({
-    id: userIdOf(h), status: a.status ?? "active", access: accessState(a,now),
-    plan: effectivePlan(a,now), basePlan: a.plan, trialPlan: a.trialPlan ?? null,
+    id: userIdOf(h), status: a.status ?? "active", access: accessState(a,now,store),
+    plan: effectivePlan(a,now,store), basePlan: a.plan, trialPlan: a.trialPlan ?? null,
     trialEndsAt: a.trialEndsAt ?? null, planExpiresAt: a.planExpiresAt ?? null,
-    devices: a.deviceIds?.size ?? a.devices ?? 0, deviceLimit: (PLANS[effectivePlan(a,now)] ?? PLANS.none).devices,
+    devices: a.deviceIds?.size ?? a.devices ?? 0, deviceLimit: (PLANS[effectivePlan(a,now,store)] ?? PLANS.none).devices,
     createdAt: a.createdAt, lastSeenAt: a.lastSeenAt ?? null, note: a.note ?? "", referredBy: a.referredBy ?? null,
-    accessEpoch: a.accessEpoch ?? 0, peers: (store.peers ?? []).filter(p => p.userId === userIdOf(h)).length }));
+    groupId: a.groupId ?? null, dataUsedBytes: a.dataUsedBytes ?? 0, dataLimitBytes: dataLimitOf(store,a,now), accessEpoch: a.accessEpoch ?? 0, peers: (store.peers ?? []).filter(p => p.userId === userIdOf(h)).length }));
   if(status) users = users.filter(u => u.status === status || u.access === status);
   if(plan) users = users.filter(u => u.plan === plan);
   if(q) users = users.filter(u => u.id.includes(String(q).toLowerCase()) || u.note.toLowerCase().includes(String(q).toLowerCase()));
@@ -180,10 +184,10 @@ export function adminAction(store, ref, action, opts = {}, now = Date.now()){
     case "deny": acct.status = "denied"; break;
     case "suspend": acct.status = "suspended"; break;
     case "reactivate": acct.status = "active"; break;
-    case "grant-free": acct.status = "active"; acct.plan = "free"; acct.planExpiresAt = until; break;
+    case "grant-free": acct.status = "active"; acct.plan = "free"; acct.planExpiresAt = until; acct.trialPlan=null; acct.trialEndsAt=null; break;
     case "set-plan": {
       if(!PLANS[opts.plan]) return { ok:false, error:"Unknown plan (free/basic/pro/none)." };
-      acct.plan = opts.plan; acct.planExpiresAt = opts.plan === "none" ? null : until;
+      acct.plan = opts.plan; acct.planExpiresAt = opts.plan === "none" ? null : until; acct.trialPlan=null; acct.trialEndsAt=null;
       if(opts.plan !== "none") acct.status = "active"; break; }
     case "start-trial": {
       const plan = opts.plan || "pro"; if(!PLANS[plan] || plan === "none") return { ok:false, error:"Unknown trial plan." };
@@ -193,10 +197,14 @@ export function adminAction(store, ref, action, opts = {}, now = Date.now()){
     case "revoke": acct.plan = "none"; acct.planExpiresAt = null; acct.trialPlan = null; acct.trialEndsAt = null; acct.status = "denied"; break;
     case "set-note": acct.note = String(opts.note ?? "").slice(0,200); break;
     case "remove-devices": acct.deviceIds?.clear(); acct.devices = 0; break;
+    case "set-data-limit": { const gb = Number(opts.dataLimitGb); acct.dataLimitBytes = opts.dataLimitGb === null || gb < 0 ? null : Math.round(gb * 1e9); break; }
+    case "reset-usage": acct.dataUsedBytes = 0; acct.usagePeriodStart = now; break;
+    case "set-group": { if(opts.groupId && !groupOf(store,{groupId:opts.groupId})) return {ok:false,error:"Group not found."};
+      acct.groupId = opts.groupId || null; if(acct.groupId) acct.status = "active"; break; }
     case "delete": removePeersForUser(store, id, "deleted"); store.accounts.delete(hash); logAdmin(store, action, id); return { ok:true, action, userId:id, deleted:true };
     default: return { ok:false, error:`Unknown action: ${action}` };
   }
-  if (["approve","deny","suspend","reactivate","grant-free","set-plan","start-trial","end-trial","extend","revoke","remove-devices"].includes(action))
+  if (["approve","deny","suspend","reactivate","grant-free","set-plan","start-trial","end-trial","extend","revoke","remove-devices","set-data-limit","reset-usage","set-group"].includes(action))
     acct.accessEpoch = (acct.accessEpoch ?? 0) + 1; // old access tokens die instantly
   if (["deny","suspend","revoke"].includes(action)) removePeersForUser(store, id, action);
   logAdmin(store, action, id, opts.plan || (days ? `${days}d` : ""));
@@ -218,7 +226,7 @@ export function serializeStore(store){
     accounts:[...store.accounts.entries()].map(([h,a])=>[h,{...a,deviceIds:[...(a.deviceIds??[])]}]),
     adminLog: store.adminLog??[], servers: store.servers??[], usage: store.usage??[],
     settings: store.settings??{}, outbox: store.outbox??[], peers: store.peers??[], peerRemovals: store.peerRemovals??[],
-    securityEvents: store.securityEvents??[], securityAlerts: store.securityAlerts??[], lockouts: store.lockouts??{} });
+    securityEvents: store.securityEvents??[], securityAlerts: store.securityAlerts??[], lockouts: store.lockouts??{}, groups: store.groups??[], invites: store.invites??[] });
 }
 export function deserializeStore(json){
   const d = typeof json==="string" ? JSON.parse(json) : json;
@@ -226,13 +234,13 @@ export function deserializeStore(json){
   for(const [h,a] of d.accounts??[]) store.accounts.set(h,{...a,deviceIds:new Set(a.deviceIds??[])});
   store.adminLog=d.adminLog??[]; store.servers=d.servers??[]; store.usage=d.usage??[];
   store.settings=d.settings??{}; store.outbox=d.outbox??[]; store.peers=d.peers??[]; store.peerRemovals=d.peerRemovals??[];
-  store.securityEvents=d.securityEvents??[]; store.securityAlerts=d.securityAlerts??[]; store.lockouts=d.lockouts??{}; store.persistent=true; return store;
+  store.securityEvents=d.securityEvents??[]; store.securityAlerts=d.securityAlerts??[]; store.lockouts=d.lockouts??{}; store.groups=d.groups??[]; store.invites=d.invites??[]; store.persistent=true; return store;
 }
 // Revenue: MRR estimate from active paid plans (manual grants count, labeled estimate; no payments yet)
 export function revenueStats(store, now=Date.now()){
   let mrr=0; const byPlan={};
-  for(const a of store.accounts.values()){ const p=effectivePlan(a,now);
-    if(PLANS[p]?.paid && accessState(a,now)==="active"){ mrr+=PLANS[p].priceUsd; byPlan[p]=(byPlan[p]??0)+1; } }
+  for(const a of store.accounts.values()){ const p=effectivePlan(a,now,store);
+    if(PLANS[p]?.paid && accessState(a,now,store)==="active"){ mrr+=PLANS[p].priceUsd; byPlan[p]=(byPlan[p]??0)+1; } }
   return { ok:true, mrrEstimateUsd:mrr, arrEstimateUsd:mrr*12, payingUsers:Object.values(byPlan).reduce((x,y)=>x+y,0),
     byPlan, payments:"not-open", note:"Estimate from active paid-plan grants — no real charges until checkout opens." };
 }
@@ -281,7 +289,13 @@ export function recordUsage(store, ref, bytesIn, bytesOut, serverId){
   const rec={at:Date.now(),userId:userIdOf(hash),serverId:String(serverId||"").slice(0,40),
     bytesIn:Math.max(0,Number(bytesIn)||0),bytesOut:Math.max(0,Number(bytesOut)||0)};
   store.usage??=[]; store.usage.push(rec); if(store.usage.length>10000) store.usage.splice(0,store.usage.length-10000);
-  return {ok:true,recorded:rec};
+  acct.dataUsedBytes = (acct.dataUsedBytes ?? 0) + rec.bytesIn + rec.bytesOut;
+  const limit = dataLimitOf(store, acct), over = limit !== null && acct.dataUsedBytes >= limit;
+  let peersRemoved = 0;
+  if(over){ peersRemoved = removePeersForUser(store, rec.userId, "data-limit");
+    acct.accessEpoch = (acct.accessEpoch ?? 0) + 1;
+    securityAlert(store, "data-limit", `user:${rec.userId} used:${acct.dataUsedBytes} limit:${limit}`); }
+  return {ok:true,recorded:rec,dataUsedBytes:acct.dataUsedBytes,dataLimitBytes:limit,overDataLimit:over,peersRemoved};
 }
 export function usageStats(store){
   const byUser={},byServer={}; let totalIn=0,totalOut=0;
@@ -317,19 +331,26 @@ export function totpValid(secretBase32, code, now=Date.now()){
 }
 // Email notifications: OFF by default, queue only (SMTP wiring later, honest)
 export function adminSettings(store){ return {ok:true,emailNotifications:!!store.settings?.emailNotifications,securityNotifications:!!store.settings?.securityNotifications,
-  note:"Off by default. When on, events queue to outbox; real sending needs SMTP env (not wired yet)."}; }
+  webhookNotifications:!!store.settings?.webhookNotifications,discordNotifications:!!store.settings?.discordNotifications,
+  note:"All sending OFF by default. Webhook/Discord/SMTP destinations come from backend env only, never stored or shown."}; }
 export function setAdminSettings(store, patch={}){
   store.settings??={};
   if("emailNotifications" in patch) store.settings.emailNotifications=!!patch.emailNotifications;
   if("securityNotifications" in patch) store.settings.securityNotifications=!!patch.securityNotifications;
+  if("webhookNotifications" in patch) store.settings.webhookNotifications=!!patch.webhookNotifications;
+  if("discordNotifications" in patch) store.settings.discordNotifications=!!patch.discordNotifications;
   logAdmin(store,"settings","-","emailNotifications="+store.settings.emailNotifications);
   return adminSettings(store);
 }
 export function queueNotification(store, kind, detail){
-  const on = kind === "security-alert" ? store.settings?.securityNotifications : store.settings?.emailNotifications;
-  if(!on) return {ok:true,queued:false,reason:"off"};
-  store.outbox??=[]; store.outbox.push({at:Date.now(),kind,detail:String(detail??"").slice(0,200),sent:false});
-  return {ok:true,queued:true};
+  const channels = [];
+  const emailOn = kind === "security-alert" ? store.settings?.securityNotifications : store.settings?.emailNotifications;
+  if(emailOn) channels.push("email");
+  if(store.settings?.webhookNotifications) channels.push("webhook");
+  if(store.settings?.discordNotifications) channels.push("discord");
+  if(!channels.length) return {ok:true,queued:false,reason:"off"};
+  store.outbox??=[]; store.outbox.push({at:Date.now(),kind,detail:String(detail??"").slice(0,200),channels,sent:false,attempts:0});
+  return {ok:true,queued:true,channels};
 }
 
 // --- v0.2.9 access enforcement: Ed25519 signed tokens + server peer sync ---
@@ -359,9 +380,10 @@ export const ACCESS_TTL_MS = 15 * 60 * 1000, CLOCK_SKEW_MS = 60 * 1000;
 export function issueAccessToken(store, number, deviceId, { env = {}, now = Date.now(), ttlMs = ACCESS_TTL_MS } = {}){
   const v = verifyAccount(store, number); if (!v.ok) return v;
   const acct = store.accounts.get(hashAccount(number));
-  const acc = accessState(acct, now);
+  const acc = accessState(acct, now, store);
   if (acc !== "active") return { ok:false, error:`Access ${acc}. Contact admin.`, access:acc };
-  const plan = effectivePlan(acct, now);
+  if (overDataLimit(store, acct, now)) return { ok:false, error:"Data limit reached. Contact admin.", access:"data-limit" };
+  const plan = effectivePlan(acct, now, store);
   if (plan === "none") return { ok:false, error:"No active plan. Contact admin.", access:acc };
   const reg = registerDevice(store, number, deviceId); if (!reg.ok) return reg;
   const payload = { v:1, sub:userIdOf(hashAccount(number)), plan, deviceId,
@@ -389,9 +411,10 @@ export function verifyAccessToken(store, token, { env = {}, now = Date.now(), de
   const [, acct] = findAcct(store, payload.sub);
   if (!acct) return fail("Account no longer exists.");
   if ((acct.accessEpoch ?? 0) !== payload.epoch) return fail("Access changed by admin — sign in again.");
-  const acc = accessState(acct, now);
+  const acc = accessState(acct, now, store);
   if (acc !== "active") return { ok:false, error:`Access ${acc}.`, access:acc };
-  const plan = effectivePlan(acct, now);
+  if (overDataLimit(store, acct, now)) return { ok:false, error:"Data limit reached.", access:"data-limit" };
+  const plan = effectivePlan(acct, now, store);
   if (plan === "none" || plan !== payload.plan) return fail("Plan changed — sign in again.");
   if (!(acct.deviceIds ?? new Set()).has(payload.deviceId)) return fail("Device was removed by admin.");
   return { ok:true, userId:payload.sub, plan, access:acc, deviceId:payload.deviceId, expiresAt:payload.exp };
@@ -401,9 +424,9 @@ const WG_PUB = /^[A-Za-z0-9+/]{43}=$/;
 export function registerServerPeer(store, ref, serverId, publicKey, now = Date.now()){
   const [hash, acct] = findAcct(store, ref);
   if (!acct) return { ok:false, error:"User not found." };
-  const acc = accessState(acct, now);
-  if (acc !== "active" || effectivePlan(acct, now) === "none")
-    return { ok:false, error:`Cannot add peer: access ${acc}, plan ${effectivePlan(acct, now)}.`, access:acc };
+  const acc = accessState(acct, now, store);
+  if (acc !== "active" || effectivePlan(acct, now, store) === "none" || overDataLimit(store, acct, now))
+    return { ok:false, error:`Cannot add peer: access ${acc}, plan ${effectivePlan(acct, now, store)}${overDataLimit(store,acct,now)?", data limit reached":""}.`, access:acc };
   if (!WG_PUB.test(String(publicKey ?? ""))) return { ok:false, error:"Invalid WireGuard public key." };
   store.peers ??= [];
   const sid = String(serverId || "default").slice(0, 40), uid = userIdOf(hash);
@@ -426,7 +449,7 @@ export function peerSyncPlan(store, serverId, now = Date.now()){
   const keep = [], remove = [];
   for (const p of [...(store.peers ?? [])].filter(p => p.serverId === sid)) {
     const [, acct] = findAcct(store, p.userId);
-    if (acct && accessState(acct, now) === "active" && effectivePlan(acct, now) !== "none") keep.push(p.publicKey);
+    if (acct && accessState(acct, now, store) === "active" && effectivePlan(acct, now, store) !== "none" && !overDataLimit(store, acct, now)) keep.push(p.publicKey);
     else { removePeersForUser(store, p.userId, "sync-access-lost"); }
   }
   for (const r of (store.peerRemovals ?? []).filter(r => r.serverId === sid))
@@ -526,4 +549,225 @@ export function acknowledgeAllAlerts(store){
   secInit(store); let n = 0;
   for (const a of store.securityAlerts) if (!a.acknowledged) { a.acknowledged = true; a.acknowledgedAt = Date.now(); n++; }
   return { ok:true, acknowledged:n };
+}
+
+// --- v0.3.1: alert delivery, SMTP config, metrics, groups/invites,
+// data limits, OIDC admin, backup/restore ---
+export function dataLimitOf(store, acct, now = Date.now()){
+  if(!acct) return 0;
+  if(acct.dataLimitBytes !== undefined && acct.dataLimitBytes !== null) return acct.dataLimitBytes;
+  const g = groupOf(store, acct);
+  if(g && g.dataLimitBytes !== undefined && g.dataLimitBytes !== null) return g.dataLimitBytes;
+  return (PLANS[effectivePlan(acct, now, store)] ?? PLANS.none).dataLimitBytes ?? null;
+}
+export function overDataLimit(store, acct, now = Date.now()){
+  const limit = dataLimitOf(store, acct, now);
+  return limit !== null && (acct?.dataUsedBytes ?? 0) >= limit && limit >= 0 && effectivePlan(acct, now, store) !== "none";
+}
+// Alert delivery: destinations from env ONLY (never stored/shown). Toggles OFF default.
+export function deliveryConfig(env = {}){
+  const httpsOk = u => { try { const x = new URL(u); return x.protocol === "https:" || (x.protocol === "http:" && ["localhost","127.0.0.1"].includes(x.hostname)); } catch { return false; } };
+  return { webhook: httpsOk(env.ALERT_WEBHOOK_URL || "") ? env.ALERT_WEBHOOK_URL : null,
+    discord: httpsOk(env.DISCORD_WEBHOOK_URL || "") ? env.DISCORD_WEBHOOK_URL : null,
+    smtp: smtpConfig(env) };
+}
+export function deliveryStatus(store, env = {}){
+  const c = deliveryConfig(env);
+  return { ok:true, toggles:{ email:!!store.settings?.emailNotifications, security:!!store.settings?.securityNotifications,
+      webhook:!!store.settings?.webhookNotifications, discord:!!store.settings?.discordNotifications },
+    configured:{ webhook:!!c.webhook, discord:!!c.discord, smtp:!!c.smtp },
+    outboxPending:(store.outbox ?? []).filter(o => !o.sent).length,
+    note:"All OFF by default. URLs/passwords live in backend env only and are never returned." };
+}
+export function smtpConfig(env = {}){
+  if(!env.SMTP_HOST || !env.SMTP_FROM || !env.SMTP_TO) return null;
+  const port = Number(env.SMTP_PORT) || 587;
+  return { host:String(env.SMTP_HOST), port, secure: env.SMTP_SECURE === "true" || port === 465,
+    user: env.SMTP_USER || null, pass: env.SMTP_PASS || null,
+    from:String(env.SMTP_FROM), to:String(env.SMTP_TO) };
+}
+export function buildAlertPayload(entry, channel){
+  const text = `🚨 Wicked VPN ${entry.kind}: ${entry.detail}`;
+  return channel === "discord" ? { content: text.slice(0,1900) }
+    : { kind:entry.kind, detail:entry.detail, at:entry.at, text };
+}
+// Flush queued outbox. fetchFn/smtpFn injectable for tests. Marks sent only
+// when every configured+enabled channel for that entry succeeded; entries
+// with no configured destination stay pending (honest, not fake-sent).
+export async function deliverOutbox(store, env = {}, { fetchFn = fetch, smtpFn = null } = {}){
+  const c = deliveryConfig(env); let sent = 0, failed = 0, skipped = 0;
+  for(const entry of store.outbox ?? []){
+    if(entry.sent) continue;
+    const channels = entry.channels ?? ["email"]; let attempted = 0, okAll = true;
+    for(const ch of channels){
+      try {
+        if(ch === "webhook" && c.webhook){ attempted++;
+          const r = await fetchFn(c.webhook, { method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(buildAlertPayload(entry,"webhook")) });
+          if(!r.ok) okAll = false; }
+        else if(ch === "discord" && c.discord){ attempted++;
+          const r = await fetchFn(c.discord, { method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(buildAlertPayload(entry,"discord")) });
+          if(!r.ok) okAll = false; }
+        else if(ch === "email" && c.smtp && smtpFn){ attempted++;
+          await smtpFn(c.smtp, { subject:`Wicked VPN alert: ${entry.kind}`, text:buildAlertPayload(entry,"email").text }); }
+      } catch { okAll = false; }
+    }
+    if(!attempted){ skipped++; continue; }
+    entry.attempts = (entry.attempts ?? 0) + 1;
+    if(okAll){ entry.sent = true; entry.sentAt = Date.now(); sent++; } else failed++;
+  }
+  return { ok:true, sent, failed, skipped, pending:(store.outbox ?? []).filter(o => !o.sent).length };
+}
+export function testAlert(store){
+  const r = queueNotification(store, "security-alert", "test alert from admin panel");
+  return { ok:true, queued:r.queued, channels:r.channels ?? [],
+    note: r.queued ? "Queued — delivery flushes if destination env is configured." : "All notification toggles are OFF — nothing queued." };
+}
+// Prometheus metrics (text exposition). Protect scrape with admin/metrics token.
+const promEsc = v => String(v).replace(/\\/g,"\\\\").replace(/"/g,'\\"').replace(/\n/g," ");
+export function prometheusMetrics(store, now = Date.now()){
+  const lines = []; const gauge = (name, help, value, labels = "") => {
+    lines.push(`# HELP ${name} ${help}`, `# TYPE ${name} gauge`, `${name}${labels} ${value}`); };
+  gauge("wicked_accounts_total","Accounts by effective plan",0); lines.pop();
+  const byPlan = {}, byAccess = {}; let devices = 0;
+  for(const a of store.accounts.values()){ const p = effectivePlan(a,now,store); byPlan[p]=(byPlan[p]??0)+1;
+    const acc = accessState(a,now,store); byAccess[acc]=(byAccess[acc]??0)+1; devices += a.deviceIds?.size ?? 0; }
+  for(const [p,n] of Object.entries(byPlan)) lines.push(`wicked_accounts_total{plan="${promEsc(p)}"} ${n}`);
+  for(const [a,n] of Object.entries(byAccess)) lines.push(`wicked_accounts_access{access="${promEsc(a)}"} ${n}`);
+  gauge("wicked_devices_total","Registered devices",devices);
+  gauge("wicked_servers_enabled","Enabled real servers",(store.servers ?? []).filter(s=>s.enabled).length);
+  gauge("wicked_peers_total","Registered WireGuard peers",(store.peers ?? []).length);
+  gauge("wicked_groups_total","Groups",(store.groups ?? []).length);
+  const usage = usageStats(store);
+  gauge("wicked_usage_bytes_total","Reported usage bytes",usage.totalBytes);
+  gauge("wicked_revenue_mrr_estimate_usd","MRR estimate (payments not open)",revenueStats(store,now).mrrEstimateUsd);
+  const feed = securityFeed(store);
+  gauge("wicked_security_alerts_unacknowledged","Unacknowledged security alerts",feed.unacknowledged);
+  gauge("wicked_security_lockouts_active","Active lockouts",feed.activeLockouts.length);
+  for(const [k,n] of Object.entries(feed.eventsByKind)) lines.push(`wicked_security_events_total{kind="${promEsc(k)}"} ${n}`);
+  gauge("wicked_outbox_pending","Pending alert deliveries",(store.outbox ?? []).filter(o=>!o.sent).length);
+  gauge("wicked_over_data_limit_users","Users over data limit",
+    [...store.accounts.values()].filter(a=>overDataLimit(store,a,now)).length);
+  return lines.join("\n") + "\n";
+}
+// Groups: admin-created, can grant a plan + data limit to members.
+export function adminGroups(store){
+  return { ok:true, groups:(store.groups ?? []).map(g => ({ ...g,
+    members:[...store.accounts.values()].filter(a=>a.groupId===g.id).length })) };
+}
+export function adminGroupAction(store, action, g = {}){
+  store.groups ??= [];
+  if(action === "create"){
+    const id = String(g.id || g.name || "").toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,40);
+    if(!id) return { ok:false, error:"Group needs a name/id." };
+    if(store.groups.some(x=>x.id===id)) return { ok:false, error:"Group exists." };
+    if(g.plan && !PLANS[g.plan]) return { ok:false, error:"Unknown group plan." };
+    const grp = { id, name:String(g.name || id).slice(0,60), plan:g.plan || null,
+      dataLimitBytes: g.dataLimitGb === undefined || g.dataLimitGb === null ? null : Math.round(Number(g.dataLimitGb)*1e9),
+      createdAt:Date.now() };
+    store.groups.push(grp); logAdmin(store,"group-create",id,grp.plan||""); return { ok:true, group:grp };
+  }
+  const grp = store.groups.find(x=>x.id===g.id);
+  if(!grp) return { ok:false, error:"Group not found." };
+  if(action === "remove"){
+    for(const a of store.accounts.values()) if(a.groupId===grp.id){ a.groupId=null; a.accessEpoch=(a.accessEpoch??0)+1; }
+    store.groups = store.groups.filter(x=>x.id!==grp.id); logAdmin(store,"group-remove",grp.id);
+    return { ok:true, removed:grp.id };
+  }
+  if(action === "set-plan"){ if(g.plan && !PLANS[g.plan]) return {ok:false,error:"Unknown plan."};
+    grp.plan = g.plan || null;
+    for(const a of store.accounts.values()) if(a.groupId===grp.id) a.accessEpoch=(a.accessEpoch??0)+1;
+    logAdmin(store,"group-plan",grp.id,grp.plan||"none"); return { ok:true, group:grp }; }
+  return { ok:false, error:"Unknown group action." };
+}
+// Invites: code shown ONCE to admin, only its hash stored. Redeem grants plan/group.
+const inviteHash = code => createHash("sha256").update(String(code).trim().toUpperCase()).digest("hex");
+export function adminCreateInvite(store, { plan="free", days=30, maxUses=1, groupId=null, expiresDays=30 } = {}, now=Date.now()){
+  if(!PLANS[plan] || plan==="none") return { ok:false, error:"Invite plan must be free/basic/pro." };
+  if(groupId && !groupOf(store,{groupId})) return { ok:false, error:"Group not found." };
+  const raw = randomBytes(6).toString("hex").toUpperCase();
+  const code = `WICKED-${raw.slice(0,4)}-${raw.slice(4,8)}-${raw.slice(8,12)}`;
+  store.invites ??= [];
+  const inv = { id:randomBytes(6).toString("hex"), codeHash:inviteHash(code), plan,
+    days:Math.min(3650,Math.max(1,Number(days)||30)), maxUses:Math.min(1000,Math.max(1,Number(maxUses)||1)),
+    uses:0, groupId:groupId||null, createdAt:now,
+    expiresAt: expiresDays ? now + Number(expiresDays)*864e5 : null, revoked:false };
+  store.invites.push(inv); logAdmin(store,"invite-create",inv.id,plan);
+  return { ok:true, code, invite:{...inv, codeHash:undefined}, note:"Code shown once — only its hash is stored." };
+}
+export function adminInvites(store){
+  return { ok:true, invites:(store.invites ?? []).map(({codeHash, ...rest})=>rest) };
+}
+export function adminRevokeInvite(store, id){
+  const inv = (store.invites ?? []).find(i=>i.id===id);
+  if(!inv) return { ok:false, error:"Invite not found." };
+  inv.revoked = true; logAdmin(store,"invite-revoke",id); return { ok:true, id };
+}
+export function redeemInvite(store, number, code, now = Date.now()){
+  const v = verifyAccount(store, number); if(!v.ok) return v;
+  const inv = (store.invites ?? []).find(i => i.codeHash === inviteHash(code ?? ""));
+  if(!inv || inv.revoked) return { ok:false, error:"Invalid invite code." };
+  if(inv.expiresAt && inv.expiresAt <= now) return { ok:false, error:"Invite expired." };
+  if(inv.uses >= inv.maxUses) return { ok:false, error:"Invite already used up." };
+  const acct = store.accounts.get(hashAccount(number));
+  if(acct.status === "denied" || acct.status === "suspended") return { ok:false, error:`Access ${acct.status}. Contact admin.` };
+  inv.uses++; acct.status = "active"; acct.plan = inv.plan;
+  acct.planExpiresAt = now + inv.days*864e5;
+  if(inv.groupId) acct.groupId = inv.groupId;
+  acct.accessEpoch = (acct.accessEpoch ?? 0) + 1;
+  logAdmin(store,"invite-redeem",userIdOf(hashAccount(number)),inv.plan);
+  return { ok:true, plan:inv.plan, days:inv.days, groupId:inv.groupId, planExpiresAt:acct.planExpiresAt };
+}
+// OIDC admin (optional): RS256 JWT verified against provider JWKS.
+// Allowlisted emails only; super list gets super, others operator.
+export function oidcConfig(env = {}){
+  if(!env.OIDC_ISSUER || !env.OIDC_CLIENT_ID) return null;
+  const list = v => String(v||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+  return { issuer:String(env.OIDC_ISSUER).replace(/\/$/,""), audience:String(env.OIDC_CLIENT_ID),
+    emails:list(env.ADMIN_OIDC_EMAILS), superEmails:list(env.ADMIN_OIDC_SUPER_EMAILS) };
+}
+export function verifyOidcJwt(token, { jwks, issuer, audience, emails = [], superEmails = [], now = Date.now() } = {}){
+  const parts = String(token ?? "").split(".");
+  if(parts.length !== 3) return { ok:false, error:"Malformed JWT." };
+  let header, payload;
+  try { header = JSON.parse(Buffer.from(parts[0],"base64url")); payload = JSON.parse(Buffer.from(parts[1],"base64url")); }
+  catch { return { ok:false, error:"Malformed JWT." }; }
+  if(header.alg !== "RS256") return { ok:false, error:"Only RS256 OIDC tokens accepted." };
+  const jwk = (jwks?.keys ?? []).find(k => k.kid === header.kid);
+  if(!jwk) return { ok:false, error:"Unknown OIDC signing key." };
+  let sigOk = false;
+  try { sigOk = cryptoVerify("sha256", Buffer.from(parts[0]+"."+parts[1]),
+    createPublicKey({ key:jwk, format:"jwk" }), Buffer.from(parts[2],"base64url")); } catch {}
+  if(!sigOk) return { ok:false, error:"Invalid OIDC signature." };
+  if(payload.iss !== issuer) return { ok:false, error:"Wrong OIDC issuer." };
+  const auds = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  if(!auds.includes(audience)) return { ok:false, error:"Wrong OIDC audience." };
+  if(!payload.exp || payload.exp*1000 < now - CLOCK_SKEW_MS) return { ok:false, error:"OIDC token expired." };
+  const email = String(payload.email || "").toLowerCase();
+  if(!email || payload.email_verified === false) return { ok:false, error:"Verified email required." };
+  if(superEmails.includes(email)) return { ok:true, role:"super", email };
+  if(emails.includes(email)) return { ok:true, role:"operator", email };
+  return { ok:false, error:"Email not on admin allowlist." };
+}
+// Backup / restore (super admin only at HTTP layer). Checksum-protected.
+// Contains account HASHES (never numbers), no env secrets / signing keys.
+export function exportBackup(store, now = Date.now()){
+  const data = JSON.parse(serializeStore(store));
+  const checksum = createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  return { ok:true, format:"wicked-vpn-backup", version:1, createdAt:now, checksum, data,
+    note:"Contains account hashes + grants. Store it like a password file. No env secrets inside." };
+}
+export function restoreBackup(store, backup){
+  if(!backup || backup.format !== "wicked-vpn-backup" || backup.version !== 1 || !backup.data)
+    return { ok:false, error:"Not a Wicked VPN backup v1." };
+  const checksum = createHash("sha256").update(JSON.stringify(backup.data)).digest("hex");
+  if(checksum !== backup.checksum) return { ok:false, error:"Backup checksum mismatch — file corrupted or tampered." };
+  let fresh; try { fresh = deserializeStore(backup.data); } catch(e){ return { ok:false, error:"Backup data invalid: "+e.message }; }
+  const keepKeys = store._accessKeys, keepSalt = store._ipSalt;
+  for(const k of Object.keys(store)) delete store[k];
+  Object.assign(store, fresh);
+  if(keepKeys) store._accessKeys = keepKeys;
+  if(keepSalt) store._ipSalt = keepSalt;
+  logAdmin(store, "backup-restore", "-", `accounts:${store.accounts.size}`);
+  return { ok:true, accounts:store.accounts.size, groups:(store.groups??[]).length,
+    note:"Restored. Access tokens from before restore may need re-login (epoch preserved per account)." };
 }

@@ -35,6 +35,22 @@
 <button onclick="addPeer()">Add peer (access-checked)</button>
 <button onclick="peerSync()">Peer-sync plan</button>
 <h3>Bandwidth (reported)</h3><pre id="usage">—</pre>
+<h3>Alert delivery (all OFF by default)</h3>
+<p>Destinations are backend env only (ALERT_WEBHOOK_URL / DISCORD_WEBHOOK_URL / SMTP_*), never shown here.</p>
+<label><input type="checkbox" id="hookN" onchange="hookToggle()"> Webhook alerts</label>
+<label><input type="checkbox" id="discN" onchange="discToggle()"> Discord alerts</label>
+<button onclick="testAlert()">Send test alert</button><pre id="delivery">—</pre>
+<h3>Groups &amp; invites</h3><pre id="groups">—</pre>
+<input id="gName" placeholder="group name"><input id="gPlan" placeholder="plan free/basic/pro" size="16">
+<button onclick="addGroup()">Create group</button>
+<div><input id="invPlan" placeholder="invite plan" value="pro" size="10"><input id="invDays" placeholder="days" value="30" size="6">
+<input id="invUses" placeholder="uses" value="1" size="6"><button onclick="makeInvite()">Create invite code</button></div>
+<pre id="invites">—</pre>
+<h3>Backup / restore / metrics</h3>
+<p>Backup = super admin only, contains account hashes — store like a password.</p>
+<button onclick="dl('/admin/backup','wicked-backup.json')">Download backup</button>
+<input type="file" id="restoreFile" accept=".json"><button onclick="restore()">Restore backup</button>
+<button onclick="dl('/metrics','metrics.txt')">Prometheus metrics</button>
 <h3>Admin log</h3><pre id="log">—</pre>
 <script>
 const $=id=>document.getElementById(id);
@@ -45,7 +61,11 @@ async function api(path,opts){const r=await fetch(base()+path,{headers:hdr(),...
 async function loadAll(){
   const qs=new URLSearchParams(); if($('fstatus').value)qs.set('status',$('fstatus').value);
   if($('fplan').value)qs.set('plan',$('fplan').value); if($('q').value)qs.set('q',$('q').value);
-  const [stats,data,log,servers,settings,peers,sec]=await Promise.all([api('/admin/stats'),api('/admin/users?'+qs),api('/admin/log'),api('/admin/servers'),api('/admin/settings'),api('/admin/peers'),api('/admin/security')]);
+  const [stats,data,log,servers,settings,peers,sec,groups,invites,delivery]=await Promise.all([api('/admin/stats'),api('/admin/users?'+qs),api('/admin/log'),api('/admin/servers'),api('/admin/settings'),api('/admin/peers'),api('/admin/security'),api('/admin/groups'),api('/admin/invites'),api('/admin/delivery')]);
+  $('groups').textContent=JSON.stringify(groups.groups||groups,null,1);
+  $('invites').textContent=JSON.stringify(invites.invites||invites,null,1);
+  $('delivery').textContent=JSON.stringify(delivery,null,1);
+  $('hookN').checked=!!settings.webhookNotifications;$('discN').checked=!!settings.discordNotifications;
   $('peers').textContent=JSON.stringify(peers,null,1);
   $('secBadge').textContent=sec.unacknowledged?('('+sec.unacknowledged+' unacknowledged)'):'';
   $('secNotify').checked=!!sec.notifications;
@@ -58,7 +78,7 @@ async function loadAll(){
   $('stats').textContent=stats.ok?`Accounts ${stats.accounts} · devices ${stats.devices} · by plan ${JSON.stringify(stats.byPlan)} · showing ${data.count}`:(stats.error||'Error');
   $('rows').innerHTML=(data.users||[]).map(u=>`<tr><td><code>${u.id}</code>${u.note?`<br><small>${u.note.replace(/</g,'&lt;')}</small>`:''}</td>
   <td><span class="badge ${u.access}">${u.access}</span></td><td>${u.plan}${u.trialPlan?' (trial)':''}</td>
-  <td>${u.devices}/${u.deviceLimit} · peers ${u.peers??0} · epoch ${u.accessEpoch??0}</td><td>${u.trialEndsAt?'trial→'+fmt(u.trialEndsAt):fmt(u.planExpiresAt)}</td><td>${fmt(u.createdAt)}</td>
+  <td>${u.devices}/${u.deviceLimit} · peers ${u.peers??0} · epoch ${u.accessEpoch??0}<br><small>data ${Math.round((u.dataUsedBytes||0)/1e6)}MB / ${u.dataLimitBytes==null?'∞':Math.round(u.dataLimitBytes/1e9)+'GB'}${u.groupId?' · group '+u.groupId:''}</small></td><td>${u.trialEndsAt?'trial→'+fmt(u.trialEndsAt):fmt(u.planExpiresAt)}</td><td>${fmt(u.createdAt)}</td>
   <td>${['approve','deny','suspend','grant-free','revoke'].map(a=>`<button onclick="act('${u.id}','${a}')">${a}</button>`).join('')}
   <button onclick="plan('${u.id}')">Set plan…</button><button onclick="trial('${u.id}')">Trial…</button>
   <button onclick="act('${u.id}','extend',{days:30})">+30d</button>
@@ -84,5 +104,11 @@ async function ack(id){await api('/admin/security/ack',{method:'POST',body:JSON.
 async function ackAll(){await api('/admin/security/ack-all',{method:'POST',body:'{}'});loadAll();}
 async function secNotifyToggle(){await api('/admin/settings',{method:'POST',body:JSON.stringify({securityNotifications:$('secNotify').checked})});}
 async function addPeer(){const r=await api('/admin/peers',{method:'POST',body:JSON.stringify({userId:$('peerUser').value,serverId:$('peerServer').value,publicKey:$('peerKey').value})});alert(r.ok?'Peer added':'Refused: '+r.error);loadAll();}
+async function hookToggle(){await api('/admin/settings',{method:'POST',body:JSON.stringify({webhookNotifications:$('hookN').checked})});loadAll();}
+async function discToggle(){await api('/admin/settings',{method:'POST',body:JSON.stringify({discordNotifications:$('discN').checked})});loadAll();}
+async function testAlert(){const r=await api('/admin/alerts/test',{method:'POST',body:'{}'});alert(r.note||r.error);loadAll();}
+async function addGroup(){const r=await api('/admin/group',{method:'POST',body:JSON.stringify({action:'create',group:{name:$('gName').value,plan:$('gPlan').value||null}})});if(!r.ok)alert(r.error);loadAll();}
+async function makeInvite(){const r=await api('/admin/invite',{method:'POST',body:JSON.stringify({plan:$('invPlan').value,days:Number($('invDays').value),maxUses:Number($('invUses').value)})});alert(r.ok?('Invite code (shown once): '+r.code):r.error);loadAll();}
+async function restore(){const f=$('restoreFile').files[0];if(!f)return alert('Pick a backup file');if(!confirm('Restore replaces ALL users/grants. Continue?'))return;const backup=JSON.parse(await f.text());const r=await api('/admin/backup/restore',{method:'POST',body:JSON.stringify({backup})});alert(r.ok?('Restored '+r.accounts+' accounts'):r.error);loadAll();}
 async function peerSync(){const r=await api('/admin/peer-sync',{method:'POST',body:JSON.stringify({serverId:$('peerServer').value})});$('peers').textContent=JSON.stringify(r,null,1);}
 </script></body></html>

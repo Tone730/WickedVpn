@@ -1,7 +1,8 @@
 // Zero-dependency HTTP server. DATA_FILE=/path/data.json persists grants across restarts.
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
-import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn } from "./core.mjs";
+import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup } from "./core.mjs";
+import { sendSmtp } from "./smtp.mjs";
 let store = createStore();
 const dataFile = process.env.DATA_FILE;
 if (dataFile && existsSync(dataFile)) { try { store = deserializeStore(readFileSync(dataFile,"utf8")); console.log("loaded",dataFile); } catch(e){ console.error("DATA_FILE load failed, starting empty",e.message); } }
@@ -10,18 +11,33 @@ function save(){ if(!dataFile) return; try{ writeFileSync(dataFile+".tmp",serial
 const allow = makeRateLimiter(); const port = Number(process.env.PORT || 8080);
 function send(res, code, body, type="application/json") {
   res.writeHead(code, { "content-type": type, "access-control-allow-origin": "*",
-    "access-control-allow-headers": "content-type, x-admin-token, x-admin-otp",
+    "access-control-allow-headers": "content-type, x-admin-token, x-admin-otp, authorization",
     "access-control-allow-methods": "GET,POST,OPTIONS" });
   res.end(type==="application/json" ? JSON.stringify(body) : body);
 }
-function adminGate(req,res,write){
-  const role = adminRole(process.env, req.headers["x-admin-token"]);
+let jwksCache = { at:0, jwks:null };
+async function oidcRole(req){
+  const cfg = oidcConfig(process.env); if(!cfg) return null;
+  const auth = String(req.headers.authorization || "");
+  if(!auth.startsWith("Bearer ")) return null;
+  try {
+    if(!jwksCache.jwks || Date.now()-jwksCache.at > 3600e3){
+      const disc = await (await fetch(cfg.issuer + "/.well-known/openid-configuration")).json();
+      jwksCache = { at:Date.now(), jwks: await (await fetch(disc.jwks_uri)).json() };
+    }
+    const r = verifyOidcJwt(auth.slice(7), { jwks:jwksCache.jwks, ...cfg });
+    return r.ok ? r.role : null;
+  } catch { return null; }
+}
+async function adminGate(req,res,write,superOnly=false){
+  const role = adminRole(process.env, req.headers["x-admin-token"]) || await oidcRole(req);
+  if(superOnly && role !== "super"){ send(res,403,{ok:false,error:"Super admin only."}); return null; }
   if(!role || !roleCan(role,write)){ if(!role) recordSecurityEvent(store,{kind:"admin-login-fail",ip:req.socket.remoteAddress,detail:req.url}); save(); send(res,401,{ok:false,error:role?"Viewer role is read-only.":"Admin disabled or bad token."}); return null; }
   if(write && !totpValid(process.env.ADMIN_TOTP_SECRET, req.headers["x-admin-otp"])){
     recordSecurityEvent(store,{kind:"admin-login-fail",ip:req.socket.remoteAddress,detail:"2fa"}); save(); send(res,401,{ok:false,error:"Admin 2FA code required/invalid (x-admin-otp)."}); return null; }
   return role;
 }
-const server = createServer((req, res) => {
+const server = createServer(async (req, res) => {
   const ip = req.socket.remoteAddress || "unknown";
   const url0 = new URL(req.url, "http://localhost");
   // Honeypot: paths no real client uses. Any hit = scanner/probe. Fake 404.
@@ -38,8 +54,19 @@ const server = createServer((req, res) => {
   if (req.method === "GET" && url.pathname === "/directory") return send(res,200,directoryOf(store));
   if (req.method === "GET" && url.pathname === "/access/public-key") return send(res,200,accessPublicKey(store,process.env));
   if (req.method === "GET" && url.pathname === "/plans") return send(res,200,{ok:true,payments:"not-open",plans:Object.values(PLANS),note:"Planned pricing — nobody is charged until checkout + real locations are live."});
+  if (req.method === "GET" && url.pathname === "/metrics") {
+    const mt = process.env.METRICS_TOKEN;
+    const bearer = String(req.headers.authorization||"").replace(/^Bearer /,"");
+    if(!(mt && bearer === mt) && !(await adminGate(req,res,false))) return;
+    return send(res,200,prometheusMetrics(store),"text/plain; version=0.0.4");
+  }
   if (req.method === "GET" && url.pathname.startsWith("/admin/")) {
-    if(!adminGate(req,res,false)) return;
+    const superOnly = url.pathname === "/admin/backup";
+    if(!(await adminGate(req,res,false,superOnly))) return;
+    if (url.pathname === "/admin/backup") return send(res,200,exportBackup(store));
+    if (url.pathname === "/admin/groups") return send(res,200,adminGroups(store));
+    if (url.pathname === "/admin/invites") return send(res,200,adminInvites(store));
+    if (url.pathname === "/admin/delivery") return send(res,200,deliveryStatus(store,process.env));
     if (url.pathname === "/admin/stats") return send(res,200,{...adminStats(store),revenue:revenueStats(store),usage:usageStats(store)});
     if (url.pathname === "/admin/revenue") return send(res,200,revenueStats(store));
     if (url.pathname === "/admin/servers") return send(res,200,adminServers(store));
@@ -53,10 +80,10 @@ const server = createServer((req, res) => {
     if (url.pathname === "/admin/log.csv") return send(res,200,logCsv(store),"text/csv");
     return send(res,404,{ok:false,error:"Not found."});
   }
-  const posts=["/account","/account/verify","/account/device","/account/device/remove","/account/referral","/account/access-token","/account/access/verify","/admin/plan","/admin/action","/admin/bulk","/admin/server","/admin/usage","/admin/settings","/admin/peers","/admin/peer-sync","/admin/security/ack","/admin/security/ack-all","/admin/security/unlock"];
+  const posts=["/account","/account/verify","/account/device","/account/device/remove","/account/referral","/account/access-token","/account/access/verify","/admin/plan","/admin/action","/admin/bulk","/admin/server","/admin/usage","/admin/settings","/admin/peers","/admin/peer-sync","/admin/security/ack","/admin/security/ack-all","/admin/security/unlock","/admin/group","/admin/invite","/admin/invite/revoke","/account/invite/redeem","/admin/backup/restore","/admin/alerts/test","/admin/outbox/flush"];
   if (req.method === "POST" && posts.includes(url.pathname)) {
-    let raw=""; req.on("data",c=>{raw+=c; if(raw.length>4096) req.destroy();});
-    req.on("end",()=>{
+    let raw=""; const maxBody = url.pathname==="/admin/backup/restore" ? 5_000_000 : 4096; req.on("data",c=>{raw+=c; if(raw.length>maxBody) req.destroy();});
+    req.on("end",async ()=>{
       if (url.pathname === "/account"){ const r={ok:true,...createAccount(store)}; queueNotification(store,"account-created","pending"); save(); return send(res,201,r); }
       let body={}; try{body=JSON.parse(raw||"{}");}catch{}
       let result;
@@ -65,9 +92,16 @@ const server = createServer((req, res) => {
       else if (url.pathname === "/account/device") result=registerDevice(store,body.accountNumber,body.deviceId);
       else if (url.pathname === "/account/device/remove") result=removeDevice(store,body.accountNumber,body.deviceId);
       else if (url.pathname === "/account/referral") result=body.code?applyReferral(store,body.accountNumber,body.code):(verifyAccount(store,body.accountNumber).ok?{ok:true,code:referralCode(body.accountNumber)}:verifyAccount(store,body.accountNumber));
+      else if (url.pathname === "/account/invite/redeem") result=redeemInvite(store,body.accountNumber,body.code);
       else if (url.pathname.startsWith("/admin/")) {
-        if(!adminGate(req,res,true)) return;
-        if (url.pathname === "/admin/plan") result=adminSetPlan(store,body.accountNumber,body.plan);
+        if(!(await adminGate(req,res,true,url.pathname==="/admin/backup/restore"))) return;
+        if (url.pathname === "/admin/group") result=adminGroupAction(store,body.action,body.group||body);
+        else if (url.pathname === "/admin/invite") result=adminCreateInvite(store,body);
+        else if (url.pathname === "/admin/invite/revoke") result=adminRevokeInvite(store,body.id);
+        else if (url.pathname === "/admin/backup/restore") result=restoreBackup(store,body.backup||body);
+        else if (url.pathname === "/admin/alerts/test") result=testAlert(store);
+        else if (url.pathname === "/admin/outbox/flush") result=await deliverOutbox(store,process.env,{smtpFn:sendSmtp});
+        else if (url.pathname === "/admin/plan") result=adminSetPlan(store,body.accountNumber,body.plan);
         else if (url.pathname === "/admin/action"){ result=adminAction(store,body.userId||body.accountNumber,body.action,body); if(result.ok) queueNotification(store,"admin-action",body.action); }
         else if (url.pathname === "/admin/server") result=adminServerAction(store,body.action,body.server||body);
         else if (url.pathname === "/admin/usage") result=recordUsage(store,body.userId||body.accountNumber,body.bytesIn,body.bytesOut,body.serverId);
@@ -88,7 +122,7 @@ const server = createServer((req, res) => {
       }
       if (result.ok && url.pathname === "/account/device" && body.deviceId)
         checkDeviceChurn(store, result.userId || "acct", body.deviceId, ip);
-      save(); return send(res,result.ok?200:400,result);
+      save(); deliverOutbox(store,process.env,{smtpFn:sendSmtp}).then(()=>save()).catch(()=>{}); return send(res,result.ok?200:400,result);
     }); return;
   }
   return send(res,404,{ok:false,error:"Not found."});
