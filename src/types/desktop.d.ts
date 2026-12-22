@@ -34,7 +34,9 @@ declare global {
       setTray?: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>;
       setNotifications?: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>;
       notify?: (title: string, body: string) => Promise<{ ok: boolean; error?: string }>;
-      connectWireGuard?: (config: string) => Promise<ServiceResponse>;
+      connectWireGuard?: (config: string, enableKillSwitch?: boolean) => Promise<ServiceResponse>;
+      killSwitchStatus?: () => Promise<ServiceResponse>;
+      killSwitchRemove?: () => Promise<ServiceResponse>;
       homeStart?: (serverConf: string) => Promise<ServiceResponse>;
       homeStop?: () => Promise<ServiceResponse>;
       warpStatus?: () => Promise<ServiceResponse>;

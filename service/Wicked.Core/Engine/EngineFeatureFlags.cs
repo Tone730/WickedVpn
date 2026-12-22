@@ -19,6 +19,11 @@ public static class EngineFeatureFlags
     /// </summary>
     public static readonly bool KillSwitchEnforcementAvailable = false;
 
+    /// <summary>v0.4.6: explicit per-connect experimental opt-in may install
+    /// the WFP policy for proof testing (OFF by default, UI consent +
+    /// recovery remove). This is NOT a global ungate or a leak-proof claim.</summary>
+    public static readonly bool KillSwitchExperimentalOptInAvailable = true;
+
     /// <summary>
     /// Own/home WireGuard tunnel path (v0.2.5): user-supplied config only,
     /// strict full-tunnel validation, explicit UI consent that no kill

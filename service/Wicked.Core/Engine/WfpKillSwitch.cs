@@ -102,17 +102,21 @@ public sealed class WfpKillSwitch(ILogger<WfpKillSwitch> logger) : IKillSwitch
 
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public async Task InstallAsync(KillSwitchPolicy policy, CancellationToken cancellationToken)
+    public async Task InstallAsync(KillSwitchPolicy policy, CancellationToken cancellationToken, bool experimentalOptIn = false)
     {
         ArgumentNullException.ThrowIfNull(policy);
         policy.Validate();
 
         // Fail closed before touching WFP: unproven policy code must not be
         // able to persist a block set (or a hole) on a real machine.
-        if (!EngineFeatureFlags.KillSwitchEnforcementAvailable)
+        // v0.4.6: still gated by default. Only an explicit per-connect
+        // experimental opt-in (UI consent toggle, OFF default) may install,
+        // with read-back verification + recovery remove. Global ungate
+        // still requires the Windows proof harness PASS.
+        if (!EngineFeatureFlags.KillSwitchEnforcementAvailable && !experimentalOptIn)
             throw new KillSwitchException(
                 "KILLSWITCH_NOT_PROVEN",
-                "WFP kill-switch enforcement is implemented but unproven on Windows and gated off. " +
+                "WFP kill-switch enforcement is gated off (enable the experimental opt-in to test). " +
                 "No WFP policy was installed and traffic is not protected by Wicked.");
         if (!OperatingSystem.IsWindows())
             throw new KillSwitchException(

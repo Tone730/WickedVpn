@@ -10,4 +10,7 @@ namespace Wicked.Core.Contracts;
 /// </summary>
 public sealed record WireGuardConnectRequest(
     string ProfileId,
-    string ConfigText);
+    string ConfigText,
+    // v0.4.6 experimental WFP kill switch: explicit per-connect opt-in
+    // from the UI consent toggle (OFF by default). Never implied.
+    bool EnableKillSwitch = false);

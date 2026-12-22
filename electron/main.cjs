@@ -92,11 +92,11 @@ ipcMain.handle("wicked:connect", async (event, profileId) => {
     accessKeyReference: "vault:VpnHoodAccessKey"
   }, 45000); // service request budget is 30s; outlast it so its real error wins
 });
-ipcMain.handle("wicked:connect-wireguard", async (event, config) => {
+ipcMain.handle("wicked:connect-wireguard", async (event, config, enableKillSwitch) => {
   assertTrustedFrame(event);
   if (typeof config !== "string" || config.length === 0 || config.length > 8192)
     return { success: false, command: "connect-wireguard", errorCode: "INVALID_REQUEST" };
-  return requestService({ command: "connect-wireguard", profileId: "own-tunnel", wireGuardConfig: config }, 60000);
+  return requestService({ command: "connect-wireguard", profileId: "own-tunnel", wireGuardConfig: config, enableKillSwitch: enableKillSwitch === true }, 60000);
 });
 ipcMain.handle("wicked:home-start", async (event, serverConf) => {
   assertTrustedFrame(event);
@@ -117,6 +117,8 @@ for (const [channel, command, timeout] of [
   ["wicked:warp-disconnect", "warp-disconnect", 30000],
   ["wicked:apps-detect", "apps-detect", 10000],
   ["wicked:engines-status", "engines-status", 10000],
+  ["wicked:kill-switch-status", "kill-switch-status", 10000],
+  ["wicked:kill-switch-remove", "kill-switch-remove", 30000],
 ]) {
   ipcMain.handle(channel, async event => {
     assertTrustedFrame(event);
