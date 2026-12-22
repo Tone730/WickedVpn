@@ -1,0 +1,49 @@
+// v0.5.0 milestone: self-test, settings backup, release ledger.
+// Honest: self-test reports only measured checks; backup strips secrets.
+export const V050="0.5.0";
+export function selfTest(c:any={}){
+ const checks=[
+  {id:"render",ok:!!c.rendered,label:"App rendered"},
+  {id:"service",ok:!!c.serviceUp,label:"Local service responding"},
+  {id:"handshake",ok:!!c.handshake,label:"Tunnel handshake verified"},
+  {id:"ip-moved",ok:!!c.ipMoved,label:"Exit IP differs from real IP"},
+  {id:"dns-inside",ok:!!c.dnsInside,label:"DNS inside tunnel"},
+  {id:"kill-switch",ok:!!c.killSwitchProven,label:"Kill switch proven (proof harness)"},
+  {id:"backend",ok:!!c.backendUp,label:"Backend reachable"},
+  {id:"real-server",ok:!!c.realServer,label:"Real (non-sample) server available"}];
+ const passed=checks.filter(x=>x.ok).length;
+ return {checks,passed,total:checks.length,
+  verdict:passed===checks.length?"FULLY PROVEN":passed>=4?"PARTIALLY PROVEN":"NOT PROVEN YET",
+  note:"Unknown/unmeasured checks count as not passed — never fake-green."};}
+const SECRET=/private|password|token|secret|account|key/i;
+export function exportSettings(settings:any={}){
+ const clean:any={};
+ for(const [k,v] of Object.entries(settings||{})){
+  if(SECRET.test(k)) continue;
+  if(typeof v==="string"&&(/\d{16}/.test(v)||v.includes("PRIVATE KEY"))) continue;
+  clean[k]=v;}
+ return {app:"wicked-vpn",version:V050,exportedAtDay:new Date().toISOString().slice(0,10),settings:clean,
+  note:"Secrets/account numbers stripped. Import on your other device."};}
+export function importSettings(data:any){
+ if(!data||data.app!=="wicked-vpn"||typeof data.settings!=="object")
+  return {ok:false,error:"Not a Wicked VPN settings backup."};
+ const clean:any={};
+ for(const [k,v] of Object.entries(data.settings)){ if(!SECRET.test(k)) clean[k]=v; }
+ return {ok:true,settings:clean,note:"Review settings after import; automation toggles stay as exported (OFF unless you turned them on)."};}
+export const RELEASE_LEDGER=[
+ {v:"0.5.0",what:"Milestone: self-test, settings backup, release ledger"},
+ {v:"0.4.9",what:"Quick connect, search, quota, history"},
+ {v:"0.4.6",what:"Kill-switch opt-in, diagnostics, benchmark, provisioning"},
+ {v:"0.4.1",what:"Mullvad-style no-data legal/security pack"},
+ {v:"0.4.0",what:"Bundled Tor + WARP detection"},
+ {v:"0.3.5",what:"Real assigned-server tunnel + port forwarding"},
+ {v:"0.3.3",what:"Logo everywhere"},
+ {v:"0.2.5",what:"Own/home WireGuard tunnel ungated, handshake-verified"}];
+export const STILL_NEEDED=[
+ "EXE install + connect + IP-pin proof on John's PC",
+ "First real server (home port-forward or VPS, UDP open)",
+ "Backend deployed with ADMIN_TOKEN/DATA_FILE/signing key",
+ "Kill-switch proof harness PASS + Mullvad benchmark before cancelling $5/mo",
+ "Stripe/PayPal + test purchase, lawyer review, code signing, independent audit"];
+const S:Record<string,[string,string]>={title:["v0.5.0 milestone: self-test, backup, ledger","Hito v0.5.0: autoprueba, respaldo, registro"]};
+export const t050=(lang:string,k:string)=>S[k]?.[lang==="es"?1:0]??k;
