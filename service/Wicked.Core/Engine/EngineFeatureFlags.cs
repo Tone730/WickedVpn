@@ -1,0 +1,21 @@
+namespace Wicked.Core.Engine;
+
+/// <summary>
+/// Hard safety gates for engine paths that exist in code but have not been
+/// proven on Windows. These are deliberately compile-time-reviewed constants
+/// in source, not environment variables or configuration: a stray setting on
+/// a user machine must never be able to enable an unproven traffic path.
+/// </summary>
+public static class EngineFeatureFlags
+{
+    /// <summary>
+    /// Stays <c>false</c> until the persistent WFP kill switch in
+    /// <see cref="WfpKillSwitch"/> has passed the Windows packet-capture,
+    /// crash/reboot, DNS, IPv4 and IPv6 gates in
+    /// docs/WINDOWS_WFP_KILL_SWITCH.md on supported Windows 10/11 builds.
+    /// While false, every engine connect path fails closed with
+    /// ENGINE_NOT_READY and no tunnel or WFP policy is installed. Flipping
+    /// this is a reviewed code change made only with that test evidence.
+    /// </summary>
+    public static readonly bool KillSwitchEnforcementAvailable = false;
+}

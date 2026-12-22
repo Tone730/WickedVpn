@@ -38,6 +38,7 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "!electron/test/**",
       "package.json"
     ],
     "win": {
@@ -47,14 +48,30 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
         }
       ],
-      "icon": "build/icon.ico"
+      "icon": "build/icon.ico",
+      "artifactName": "WickedVpn-${version}-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": true,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh",
+      "artifactName": "WickedVpn-Setup-${version}.${ext}",
+      "shortcutName": "WICKED VPN",
+      "uninstallDisplayName": "WICKED VPN ${version}",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true,
+      "displayLanguageSelector": false
     },
     "extraResources": [
       {
@@ -79,6 +96,11 @@
           "uninstall-service.ps1"
         ]
       }
-    ]
+    ],
+    "asar": true,
+    "publish": null,
+    "portable": {
+      "artifactName": "WickedVpn-Portable-${version}.${ext}"
+    }
   }
 }

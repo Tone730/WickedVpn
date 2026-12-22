@@ -4,5 +4,10 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   status: () => ipcRenderer.invoke("wicked:status"),
   connect: (profileId) => ipcRenderer.invoke("wicked:connect", profileId),
   disconnect: () => ipcRenderer.invoke("wicked:disconnect"),
-  probe: (host, port) => ipcRenderer.invoke("wicked:probe", host, port)
+  probe: (host, port) => ipcRenderer.invoke("wicked:probe", host, port),
+  // Tray/notifications are opt-in toggles (OFF by default in the UI); the
+  // main process re-checks the enabled flag before showing anything.
+  setTray: (enabled) => ipcRenderer.invoke("wicked:set-tray", enabled === true),
+  setNotifications: (enabled) => ipcRenderer.invoke("wicked:set-notifications", enabled === true),
+  notify: (title, body) => ipcRenderer.invoke("wicked:notify", String(title ?? ""), String(body ?? ""))
 }));

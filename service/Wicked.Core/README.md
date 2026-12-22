@@ -43,16 +43,18 @@ The service must run with the elevated permissions required by the WinTun adapte
 - Service-owned DPAPI credential vault with SYSTEM/Administrators ACLs; reads verify the protected DACL and fail closed on unexpected principals or inheritance instead of silently rewriting permissions.
 - Elevated hidden-input operator provisioning mode.
 - Service host registers the VpnHood adapter.
+- WFP kill-switch implementation (`Engine/WfpKillSwitch.cs`): persistent provider/sublayer and block-all ALE connect filters (IPv4+IPv6) via `fwpuclnt.dll` P/Invoke, with loopback/DHCP/gateway/tunnel-interface permits, transactional install, read-back status, and cleanup of only Wicked-owned objects. **Written on Linux, never compiled or run on Windows, and gated off** — install refuses to touch WFP while the gate is closed; only status read-back and explicit cleanup are ungated.
+- WireGuard tunnel adapter (`Engine/WireGuardTunnelEngine.cs`): strict allowlist config validation (script hooks and non-full-tunnel configs rejected), ACL-restricted config file under `%ProgramData%\WickedVPN\WireGuard`, `wireguard.exe /installtunnelservice` from Program Files only (never PATH), plaintext deleted after install, disconnect uninstalls the `WireGuardTunnel$WickedVPN` service and removes WFP policy. IPC accepts a `connect-wireguard` config handoff, but the registered engine is still VpnHood, which rejects it with `ENGINE_NOT_READY`; switching the default engine is a deliberate future change.
 
 ## Explicit safety gate
 
-The VpnHood engine deliberately rejects every connect request while persistent Windows Filtering Platform (WFP) kill-switch enforcement is unavailable. The constant `KillSwitchEnforcementAvailable` remains `false`. Do not change it until persistent IPv4 and IPv6 enforcement, startup/crash/reboot recovery, tunnel exceptions, DNS/routing behavior, and Windows packet-capture failure tests are implemented and pass.
+Every engine deliberately rejects every connect request while persistent Windows Filtering Platform (WFP) kill-switch enforcement is unproven. `EngineFeatureFlags.KillSwitchEnforcementAvailable` remains `false` in source (not an environment/config setting). Do not change it until persistent IPv4 and IPv6 enforcement, startup/crash/reboot recovery, tunnel exceptions, DNS/routing behavior, inbound-traffic coverage, and Windows packet-capture failure tests pass on real Windows 10/11. The WFP and WireGuard code existing is not evidence that traffic is protected.
 
 A successful VpnHood connect call alone would not prove that traffic is protected. The service must not report a protected state until the WFP policy, authenticated tunnel, routes, DNS, and both address families have been verified together.
 
 ## Not production-ready
 
-- No persistent Windows Filtering Platform kill switch.
+- WFP kill switch and WireGuard adapter are implemented but unproven on Windows and gated off; no connect path can succeed yet. Inbound unsolicited traffic, ICMPv6 neighbor discovery, boot-time filters, DNS bootstrap, and wireguard.exe signature verification are not covered.
 - No verified DNS/IPv6 leak enforcement or crash/reboot recovery.
 - No authenticated desktop-to-service IPC client integrated into the UI; the UI Connect control remains disabled.
 - No production server fleet, customer account backend, or customer credential enrollment.

@@ -29,6 +29,9 @@ declare global {
       connect: (profileId: string) => Promise<ServiceResponse>;
       disconnect: () => Promise<ServiceResponse>;
       probe?: (host: string, port: number) => Promise<{ ok: boolean; ms?: number; error?: string }>;
+      setTray?: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>;
+      setNotifications?: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>;
+      notify?: (title: string, body: string) => Promise<{ ok: boolean; error?: string }>;
     };
   }
 }

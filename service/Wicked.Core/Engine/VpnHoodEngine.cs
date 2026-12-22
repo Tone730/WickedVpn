@@ -19,8 +19,9 @@ public sealed class VpnHoodEngine(
     ILogger<VpnHoodEngine> logger,
     IAccessKeyProvider accessKeyProvider) : IVpnEngine
 {
-    // Fail closed until the service-owned persistent Windows traffic policy is implemented and verified.
-    private static readonly bool KillSwitchEnforcementAvailable = false;
+    // Fail closed until the service-owned persistent Windows traffic policy
+    // (WfpKillSwitch) is proven on Windows; see EngineFeatureFlags. The WFP
+    // code existing is not evidence that traffic is protected.
     private readonly SemaphoreSlim _gate = new(1, 1);
     private VpnHoodClient? _client;
     private WinTunVpnAdapter? _adapter;
@@ -31,7 +32,7 @@ public sealed class VpnHoodEngine(
     public async Task ConnectAsync(ConnectRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (!KillSwitchEnforcementAvailable)
+        if (!EngineFeatureFlags.KillSwitchEnforcementAvailable)
             throw new InvalidOperationException("Connection is blocked until persistent Windows kill-switch enforcement is implemented and verified.");
         if (string.IsNullOrWhiteSpace(request.ProfileId))
             throw new ArgumentException("A profile ID is required.", nameof(request));

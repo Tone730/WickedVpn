@@ -251,6 +251,46 @@ public sealed class WickedPipeServer(
                 }
                 break;
 
+            case "connect-wireguard":
+                if (string.IsNullOrWhiteSpace(request.ProfileId) ||
+                    request.ProfileId.Length > MaxProfileIdCharacters ||
+                    ContainsControlCharacters(request.ProfileId) ||
+                    string.IsNullOrWhiteSpace(request.WireGuardConfig) ||
+                    request.WireGuardConfig.Length > WireGuardConfig.MaxConfigCharacters)
+                {
+                    response = new IpcResponse(false, "connect-wireguard", engine.Status, "INVALID_REQUEST");
+                    break;
+                }
+
+                try
+                {
+                    // Config text contains a private key: pass it straight
+                    // to the engine, never log or reflect it. Engines
+                    // without a WireGuard path (including the currently
+                    // registered VpnHood engine) reject with ENGINE_NOT_READY.
+                    await engine.ConnectWireGuardAsync(
+                        new WireGuardConnectRequest(request.ProfileId, request.WireGuardConfig),
+                        cancellationToken);
+                    response = new IpcResponse(true, "connect-wireguard", engine.Status);
+                }
+                catch (ArgumentException)
+                {
+                    response = new IpcResponse(false, "connect-wireguard", engine.Status, "INVALID_WIREGUARD_CONFIG");
+                }
+                catch (InvalidOperationException)
+                {
+                    response = new IpcResponse(false, "connect-wireguard", engine.Status, "ENGINE_NOT_READY");
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    response = new IpcResponse(false, "connect-wireguard", engine.Status, "WIREGUARD_CONNECT_FAILED");
+                }
+                break;
+
             case "disconnect":
                 try
                 {
