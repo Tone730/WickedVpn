@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   // Tray/notifications are opt-in toggles (OFF by default in the UI); the
   // main process re-checks the enabled flag before showing anything.
   setTray: (enabled) => ipcRenderer.invoke("wicked:set-tray", enabled === true),
+  setLaunchOnStartup: (enabled) => ipcRenderer.invoke("wicked:set-launch-on-startup", enabled === true),
   setNotifications: (enabled) => ipcRenderer.invoke("wicked:set-notifications", enabled === true),
   notify: (title, body) => ipcRenderer.invoke("wicked:notify", String(title ?? ""), String(body ?? "")),
   // One-click home server: config text (contains private key) goes only to

@@ -1,11 +1,11 @@
-# Wicked VPN — Launch Checklist (audited v0.4.5 — full gap list: docs/GAP_LIST_V045.md)
+# Wicked VPN — Launch Checklist (audited v0.5.1 — completeness audit: docs/COMPLETE_AUDIT_V051.md)
 
 Goal: free first, prove it beats John's $5/mo Mullvad, then sell and
 reinvest sales into servers (and, if it takes off, upgrading the Muse
 plan from project revenue — John's stated plan).
 Full-use steps: docs/FULL_USE_GUIDE.md + in-app Settings → Full-use setup.
 
-## ✅ Done in repo (through v0.4.5)
+## ✅ Done in repo (through v0.5.1)
 - [x] Windows EXE (NSIS + portable), logo everywhere, EN/ES, crash screen
 - [x] Bundled WireGuard + Tor + Shadowsocks/Xray/Hysteria engines (pinned)
 - [x] Real tunnel: assigned-server one-click, handshake-verified, leak audit,
@@ -25,6 +25,10 @@ Full-use steps: docs/FULL_USE_GUIDE.md + in-app Settings → Full-use setup.
 - [x] Full-use setup wizard with real checks + friendly error states
 - [x] CyberGhost-style categories/smart rules (v0.4.4); OpenVPN + AmneziaWG
       bundled engines + IKEv2/SSTP native + gap list in-app (v0.4.5)
+- [x] Kill-switch opt-in/diagnostics/benchmark (v0.4.6), mobile/audit/signing
+      prep (v0.4.7), session guard (v0.4.8), quick connect (v0.4.9),
+      milestone self-test (v0.5.0), completeness audit + stale-copy removal
+      + launch-on-startup wired + backup fix (v0.5.1)
 
 ## 🔴 Blockers before charging anyone (John/real-world, not code)
 - [ ] Install current EXE on John's PC, UI renders, tunnel connects, IP pin moves

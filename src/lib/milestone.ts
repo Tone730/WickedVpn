@@ -1,6 +1,6 @@
 // v0.5.0 milestone: self-test, settings backup, release ledger.
 // Honest: self-test reports only measured checks; backup strips secrets.
-export const V050="0.5.0";
+export const V050="0.5.1";
 export function selfTest(c:any={}){
  const checks=[
   {id:"render",ok:!!c.rendered,label:"App rendered"},
@@ -31,6 +31,7 @@ export function importSettings(data:any){
  for(const [k,v] of Object.entries(data.settings)){ if(!SECRET.test(k)) clean[k]=v; }
  return {ok:true,settings:clean,note:"Review settings after import; automation toggles stay as exported (OFF unless you turned them on)."};}
 export const RELEASE_LEDGER=[
+ {v:"0.5.1",what:"Completeness audit, stale-copy removal, launch-on-startup wired, backup fix"},
  {v:"0.5.0",what:"Milestone: self-test, settings backup, release ledger"},
  {v:"0.4.9",what:"Quick connect, search, quota, history"},
  {v:"0.4.6",what:"Kill-switch opt-in, diagnostics, benchmark, provisioning"},
@@ -45,5 +46,5 @@ export const STILL_NEEDED=[
  "Backend deployed with ADMIN_TOKEN/DATA_FILE/signing key",
  "Kill-switch proof harness PASS + Mullvad benchmark before cancelling $5/mo",
  "Stripe/PayPal + test purchase, lawyer review, code signing, independent audit"];
-const S:Record<string,[string,string]>={title:["v0.5.0 milestone: self-test, backup, ledger","Hito v0.5.0: autoprueba, respaldo, registro"]};
+const S:Record<string,[string,string]>={title:["Milestone: self-test, backup, ledger","Hito: autoprueba, respaldo, registro"]};
 export const t050=(lang:string,k:string)=>S[k]?.[lang==="es"?1:0]??k;

@@ -236,6 +236,15 @@ ipcMain.handle("wicked:set-tray", async (event, enabled) => {
     return { ok: true };
   } catch { tray = null; return { ok: false, error: "TRAY_UNAVAILABLE" }; }
 });
+ipcMain.handle("wicked:set-launch-on-startup", async (event, enabled) => {
+  assertTrustedFrame(event);
+  if (typeof enabled !== "boolean") return { ok: false, error: "INVALID_VALUE" };
+  try {
+    // OFF by default in the UI; only ever set from the explicit toggle.
+    app.setLoginItemSettings({ openAtLogin: enabled, openAsHidden: false });
+    return { ok: true, openAtLogin: app.getLoginItemSettings().openAtLogin };
+  } catch { return { ok: false, error: "LOGIN_ITEM_FAILED" }; }
+});
 ipcMain.handle("wicked:set-notifications", async (event, enabled) => {
   assertTrustedFrame(event);
   if (typeof enabled !== "boolean") return { ok: false, error: "INVALID_VALUE" };

@@ -3,13 +3,13 @@ import { selfTest, exportSettings, importSettings, RELEASE_LEDGER, STILL_NEEDED,
 export default function MilestonePanel({lang}:{lang:string}){
  const [result,setResult]=useState<any>(null); const [msg,setMsg]=useState("");
  const run=()=>setResult(selfTest({rendered:true}));
- const backup=()=>{const blob=new Blob([JSON.stringify(exportSettings(JSON.parse(localStorage.getItem("wicked-settings")||"{}")),null,2)],{type:"application/json"});
+ const backup=()=>{const blob=new Blob([JSON.stringify(exportSettings(JSON.parse(localStorage.getItem("wicked.preferences")||"{}")),null,2)],{type:"application/json"});
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="wicked-vpn-settings.json";a.click();};
  const restore=(f:File)=>f.text().then(t=>{try{const r=importSettings(JSON.parse(t));
-  setMsg((r.ok?r.note:r.error)||"");}catch{setMsg("Invalid backup file.");}});
+  if(r.ok){localStorage.setItem("wicked.preferences",JSON.stringify(r.settings));setMsg(r.note+" Reload the app to apply.");}else setMsg(r.error||"");}catch{setMsg("Invalid backup file.");}});
  return <section className="module"><div className="module-title"><div>
   <h2>{t050(lang,"title")}</h2><p>Self-test counts only measured checks. Backup strips secrets.</p></div>
-  <span className="data-tag">v0.5.0</span></div>
+  <span className="data-tag">v0.5.1</span></div>
   <button className="outline" onClick={run}>Run self-test</button>
   <button className="outline" onClick={backup}>Export settings backup</button>
   <label className="outline">Import backup<input type="file" accept=".json" hidden

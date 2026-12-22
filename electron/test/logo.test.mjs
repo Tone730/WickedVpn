@@ -16,7 +16,7 @@ test("logo/icon everywhere", () => {
   assert.match(read("site/admin.html"), /logo\.svg/);
   assert.match(read("site/mobile/manifest.webmanifest"), /icon\.svg/);
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "0.5.0");
+  assert.equal(pkg.version, "0.5.1");
   assert.equal(pkg.build.win.icon, "build/icon.ico");
   assert.equal(pkg.build.nsis.installerIcon, "build/icon.ico");
 });
