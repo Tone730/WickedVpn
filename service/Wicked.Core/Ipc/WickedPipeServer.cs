@@ -19,6 +19,7 @@ namespace Wicked.Core.Ipc;
 public sealed class WickedPipeServer(
     IVpnEngine engine,
     WireGuardTunnelEngine wireGuardEngine,
+    ExternalLayers externalLayers,
     ILogger<WickedPipeServer> logger) : BackgroundService
 {
     public const string PipeName = "WickedVpn.Control.v1";
@@ -356,6 +357,29 @@ public sealed class WickedPipeServer(
                 {
                     response = new IpcResponse(false, "disconnect", engine.Status, "VPN_ENGINE_DISCONNECT_FAILED");
                 }
+                break;
+
+            case "warp-status":
+                // Official-client detection only; never bundles/resells WARP.
+                var warpState = await externalLayers.WarpStatusAsync(cancellationToken);
+                response = new IpcResponse(true, "warp-status", engine.Status, null, warpState);
+                break;
+
+            case "tor-start":
+                var torStart = externalLayers.StartTor();
+                response = new IpcResponse(torStart is "starting" or "ready", "tor-start",
+                    engine.Status, torStart == "not-bundled" ? "TOR_NOT_BUNDLED" : null,
+                    $"{torStart}:{externalLayers.TorBootstrapPercent}");
+                break;
+
+            case "tor-stop":
+                response = new IpcResponse(true, "tor-stop", engine.Status, null,
+                    $"{externalLayers.StopTor()}:0");
+                break;
+
+            case "tor-status":
+                response = new IpcResponse(true, "tor-status", engine.Status, null,
+                    $"{externalLayers.TorStatus()}:{externalLayers.TorBootstrapPercent}");
                 break;
 
             default:

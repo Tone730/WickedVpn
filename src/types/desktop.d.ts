@@ -11,6 +11,7 @@ type ServiceResponse = {
     rxBytes?: number | null; txBytes?: number | null; lastHandshakeAt?: string | null; endpoint?: string | null; killSwitchActive?: boolean;
   };
   errorCode: string | null;
+  detail?: string | null;
 };
 
 declare global {
@@ -36,6 +37,10 @@ declare global {
       connectWireGuard?: (config: string) => Promise<ServiceResponse>;
       homeStart?: (serverConf: string) => Promise<ServiceResponse>;
       homeStop?: () => Promise<ServiceResponse>;
+      warpStatus?: () => Promise<ServiceResponse>;
+      torStart?: () => Promise<ServiceResponse>;
+      torStop?: () => Promise<ServiceResponse>;
+      torStatus?: () => Promise<ServiceResponse>;
     };
   }
 }

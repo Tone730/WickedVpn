@@ -14,5 +14,9 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   // the local service over the ACL'd pipe; service validates + gates it.
   connectWireGuard: (config) => ipcRenderer.invoke("wicked:connect-wireguard", String(config ?? "")),
   homeStart: (serverConf) => ipcRenderer.invoke("wicked:home-start", String(serverConf ?? "")),
-  homeStop: () => ipcRenderer.invoke("wicked:home-stop")
+  homeStop: () => ipcRenderer.invoke("wicked:home-stop"),
+  warpStatus: () => ipcRenderer.invoke("wicked:warp-status"),
+  torStart: () => ipcRenderer.invoke("wicked:tor-start"),
+  torStop: () => ipcRenderer.invoke("wicked:tor-stop"),
+  torStatus: () => ipcRenderer.invoke("wicked:tor-status")
 }));

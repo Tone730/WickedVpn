@@ -108,6 +108,17 @@ ipcMain.handle("wicked:home-stop", async event => {
   assertTrustedFrame(event);
   return requestService({ command: "home-stop" }, 45000);
 });
+for (const [channel, command, timeout] of [
+  ["wicked:warp-status", "warp-status", 10000],
+  ["wicked:tor-start", "tor-start", 15000],
+  ["wicked:tor-stop", "tor-stop", 15000],
+  ["wicked:tor-status", "tor-status", 10000],
+]) {
+  ipcMain.handle(channel, async event => {
+    assertTrustedFrame(event);
+    return requestService({ command }, timeout);
+  });
+}
 ipcMain.handle("wicked:disconnect", async event => {
   assertTrustedFrame(event);
   return requestService({ command: "disconnect" }, 45000);
