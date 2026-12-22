@@ -1,2 +1,2 @@
-const C="wicked-mobile-v1";self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll([".","index.html","manifest.webmanifest"]))));
+const C="wicked-mobile-v2";self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll([".","index.html","manifest.webmanifest","logo.svg","favicon.svg","icon.svg"]))));
 self.addEventListener("fetch",e=>e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request))));
