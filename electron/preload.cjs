@@ -23,5 +23,14 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   warpDisconnect: () => ipcRenderer.invoke("wicked:warp-disconnect"),
   torStartBridges: (bridges) => ipcRenderer.invoke("wicked:tor-start-bridges", String(bridges ?? "")),
   appsDetect: () => ipcRenderer.invoke("wicked:apps-detect"),
-  enginesStatus: () => ipcRenderer.invoke("wicked:engines-status")
+  enginesStatus: () => ipcRenderer.invoke("wicked:engines-status"),
+  openVpnStart: (config) => ipcRenderer.invoke("wicked:openvpn-start", String(config ?? "")),
+  openVpnStatus: () => ipcRenderer.invoke("wicked:openvpn-status"),
+  openVpnStop: () => ipcRenderer.invoke("wicked:openvpn-stop"),
+  amneziaStart: (config) => ipcRenderer.invoke("wicked:amnezia-start", String(config ?? "")),
+  amneziaStatus: () => ipcRenderer.invoke("wicked:amnezia-status"),
+  amneziaStop: () => ipcRenderer.invoke("wicked:amnezia-stop"),
+  nativeConnect: (json) => ipcRenderer.invoke("wicked:native-connect", String(json ?? "")),
+  nativeStatus: (kind) => ipcRenderer.invoke("wicked:native-status", String(kind ?? "")),
+  nativeDisconnect: (kind) => ipcRenderer.invoke("wicked:native-disconnect", String(kind ?? ""))
 }));

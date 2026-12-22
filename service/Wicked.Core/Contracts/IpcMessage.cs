@@ -7,7 +7,8 @@ public sealed record IpcRequest(
     // Only for "connect-wireguard". Contains the WireGuard private key:
     // pipe-ACL boundary only, never logged or echoed in responses.
     string? WireGuardConfig = null,
-    // Only for "tor-start-bridges": validated bridge lines, never logged.
+    // tor-start-bridges bridge lines / openvpn+amnezia config / native-connect
+    // JSON (may hold a password): validated in service, never logged/echoed.
     string? LayerConfig = null);
 
 public sealed record IpcResponse(

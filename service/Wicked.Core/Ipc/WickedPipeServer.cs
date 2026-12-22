@@ -412,6 +412,49 @@ public sealed class WickedPipeServer(
                     $"{externalLayers.TorStatus()}:{externalLayers.TorBootstrapPercent}");
                 break;
 
+            case "openvpn-start":
+                var ovpnStart = externalLayers.StartOpenVpn(request.LayerConfig);
+                response = new IpcResponse(ovpnStart is "starting" or "ready", "openvpn-start",
+                    engine.Status, ovpnStart == "not-bundled" ? "OPENVPN_NOT_BUNDLED" :
+                    ovpnStart == "invalid" ? "OPENVPN_CONFIG_INVALID" : null, ovpnStart);
+                break;
+            case "openvpn-status":
+                response = new IpcResponse(true, "openvpn-status", engine.Status, null,
+                    externalLayers.OpenVpnStatus());
+                break;
+            case "openvpn-stop":
+                response = new IpcResponse(true, "openvpn-stop", engine.Status, null,
+                    externalLayers.StopOpenVpn());
+                break;
+            case "amnezia-start":
+                var awgStart = await externalLayers.StartAmneziaAsync(request.LayerConfig, cancellationToken);
+                response = new IpcResponse(awgStart is "starting" or "ready", "amnezia-start",
+                    engine.Status, awgStart == "not-bundled" ? "AMNEZIA_NOT_BUNDLED" :
+                    awgStart == "invalid" ? "AMNEZIA_CONFIG_INVALID" : null, awgStart);
+                break;
+            case "amnezia-status":
+                response = new IpcResponse(true, "amnezia-status", engine.Status, null,
+                    await externalLayers.AmneziaStatusAsync(cancellationToken));
+                break;
+            case "amnezia-stop":
+                response = new IpcResponse(true, "amnezia-stop", engine.Status, null,
+                    await externalLayers.StopAmneziaAsync(cancellationToken));
+                break;
+            case "native-connect":
+                var nativeConnect = await externalLayers.NativeConnectAsync(request.LayerConfig, cancellationToken);
+                response = new IpcResponse(nativeConnect == "connected", "native-connect",
+                    engine.Status, nativeConnect == "invalid" ? "NATIVE_INVALID" : null, nativeConnect);
+                break;
+            case "native-status":
+                response = new IpcResponse(true, "native-status", engine.Status, null,
+                    await externalLayers.NativeStatusAsync(request.LayerConfig, cancellationToken));
+                break;
+            case "native-disconnect":
+                var nativeDisc = await externalLayers.NativeDisconnectAsync(request.LayerConfig, cancellationToken);
+                response = new IpcResponse(nativeDisc == "disconnected", "native-disconnect",
+                    engine.Status, null, nativeDisc);
+                break;
+
             default:
                 // Never reflect attacker-controlled command text into the response.
                 response = new IpcResponse(false, "unknown", engine.Status, "UNKNOWN_COMMAND");

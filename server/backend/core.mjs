@@ -83,7 +83,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.4.4",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.4.5",
     accounts: store.accounts.size, directorySample: true,
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -300,7 +300,7 @@ export function logCsv(store){
   for(const l of store.adminLog??[]) rows.push([new Date(l.at).toISOString(),l.action,l.userId,l.detail]);
   return rows.map(r=>r.map(csvCell).join(",")).join("\n")+"\n";
 }
-// Task categories (v0.4.4, CyberGhost-inspired, original): streaming/gaming/
+// Task categories (v0.4.5, CyberGhost-inspired, original): streaming/gaming/
 // torrenting/owner-operated server lists. Labels never guarantee unblocking;
 // torrenting requires explicit p2pAllowed; owner-operated = John's own kit.
 export const SERVER_CATEGORIES=["general","streaming","gaming","torrenting","owner-operated"];
@@ -1272,7 +1272,7 @@ export const DATA_INVENTORY = [
 ];
 export function transparencyReport(store, now = Date.now()){
   pruneStore(store, now);
-  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.4.4",
+  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.4.5",
     claim:"No activity logs: no traffic, destinations, DNS queries, source IPs, or connection timestamps are collected. This is a design statement, not yet an independent audit.",
     audited:false, ramOnlyServers:"required for production servers (server/ram-only/check.sh); no production server exists yet",
     accounts:store.accounts.size, legalRequestsReceived:store.legalRequests?.length ?? 0,

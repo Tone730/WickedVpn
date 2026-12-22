@@ -129,6 +129,31 @@ ipcMain.handle("wicked:tor-start-bridges", async (event, bridges) => {
     return { success: false, command: "tor-start-bridges", errorCode: "INVALID_REQUEST" };
   return requestService({ command: "tor-start-bridges", layerConfig: bridges }, 15000);
 });
+for (const [channel, command, timeout] of [
+  ["wicked:openvpn-start", "openvpn-start", 30000],
+  ["wicked:amnezia-start", "amnezia-start", 60000],
+  ["wicked:native-connect", "native-connect", 90000],
+  ["wicked:native-status", "native-status", 30000],
+  ["wicked:native-disconnect", "native-disconnect", 60000],
+]) {
+  ipcMain.handle(channel, async (event, layerConfig) => {
+    assertTrustedFrame(event);
+    if (typeof layerConfig !== "string" || layerConfig.length === 0 || layerConfig.length > 13000)
+      return { success: false, command, errorCode: "INVALID_REQUEST" };
+    return requestService({ command, layerConfig }, timeout);
+  });
+}
+for (const [channel, command, timeout] of [
+  ["wicked:openvpn-status", "openvpn-status", 10000],
+  ["wicked:openvpn-stop", "openvpn-stop", 15000],
+  ["wicked:amnezia-status", "amnezia-status", 15000],
+  ["wicked:amnezia-stop", "amnezia-stop", 60000],
+]) {
+  ipcMain.handle(channel, async event => {
+    assertTrustedFrame(event);
+    return requestService({ command }, timeout);
+  });
+}
 ipcMain.handle("wicked:disconnect", async event => {
   assertTrustedFrame(event);
   return requestService({ command: "disconnect" }, 45000);
