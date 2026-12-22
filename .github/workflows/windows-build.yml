@@ -230,6 +230,35 @@ jobs:
           }
           Write-Host "Bundled pinned OpenVPN 2.7.10 + AmneziaWG 2.0.1 (SHA-256 verified)."
 
+      - name: Bundle pinned wstunnel/chisel/DNSCrypt engines (SHA-256)
+        shell: pwsh
+        run: |
+          # v0.5.6: license-safe relays/DNS (wstunnel BSD-3, chisel MIT,
+          # dnscrypt-proxy ISC), version+SHA-256 pinned in
+          # src/lib/methods4.ts; build fails on any mismatch.
+          New-Item -ItemType Directory -Force "service-publish/engines" | Out-Null
+          function Fetch-Pinned2($url, $file, $expectedSha256) {
+            $dest = Join-Path $env:RUNNER_TEMP $file
+            Invoke-WebRequest -Uri $url -OutFile $dest
+            $actual = (Get-FileHash -Algorithm SHA256 $dest).Hash.ToLowerInvariant()
+            if ($actual -ne $expectedSha256) { throw "$file SHA-256 mismatch: $actual" }
+            return $dest
+          }
+          $ws = Fetch-Pinned2 "https://github.com/erebe/wstunnel/releases/download/v11.1.0/wstunnel_11.1.0_windows_amd64.tar.gz" "wstunnel.tar.gz" "b271d076fbba92fe3d8c9b7612bf17f4ac905d68614a6c40debd73107883d75e"
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/ws-extract" | Out-Null
+          tar -xzf $ws -C "$env:RUNNER_TEMP/ws-extract"
+          if ($LASTEXITCODE -ne 0) { throw "wstunnel extract failed" }
+          Copy-Item "$env:RUNNER_TEMP/ws-extract/wstunnel.exe" "service-publish/engines/wstunnel.exe" -Force
+          Copy-Item "$env:RUNNER_TEMP/ws-extract/LICENSE" "service-publish/engines/wstunnel-LICENSE" -Force
+          $ch = Fetch-Pinned2 "https://github.com/jpillora/chisel/releases/download/v1.13.1/chisel_1.13.1_windows_amd64.zip" "chisel.zip" "304e85bf9d095b590f682d695c433e9b0506376cd7bb029155669106f6095d85"
+          Expand-Archive $ch -DestinationPath "$env:RUNNER_TEMP/chisel-extract" -Force
+          Copy-Item "$env:RUNNER_TEMP/chisel-extract/chisel.exe" "service-publish/engines/chisel.exe" -Force
+          $dc = Fetch-Pinned2 "https://github.com/DNSCrypt/dnscrypt-proxy/releases/download/2.1.22/dnscrypt-proxy-win64-2.1.22.zip" "dnscrypt.zip" "6b2146a4e0311c3772147a88d47fc5c0e9d029d497cc551c15a0f1547c013878"
+          Expand-Archive $dc -DestinationPath "$env:RUNNER_TEMP/dnscrypt-extract" -Force
+          Copy-Item "$env:RUNNER_TEMP/dnscrypt-extract/win64/dnscrypt-proxy.exe" "service-publish/engines/dnscrypt-proxy.exe" -Force
+          Copy-Item "$env:RUNNER_TEMP/dnscrypt-extract/win64/LICENSE" "service-publish/engines/dnscrypt-LICENSE" -Force
+          Write-Host "Bundled pinned engines: wstunnel + chisel + dnscrypt-proxy (SHA-256 verified)."
+
       - name: Decode app icon
         run: node scripts/decode-icon.cjs
 
