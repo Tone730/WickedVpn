@@ -12,4 +12,7 @@ public sealed record IpcResponse(
     bool Success,
     string Command,
     ConnectionStatus Status,
-    string? ErrorCode = null);
+    string? ErrorCode = null,
+    // v0.4.0: short non-secret state for warp-status/tor-* commands
+    // (e.g. "connected", "ready:100"). Never user data or config text.
+    string? Detail = null);

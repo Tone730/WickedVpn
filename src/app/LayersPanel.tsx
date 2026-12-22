@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { EyeOff, ShieldAlert } from "lucide-react";
 import type { Lang } from "../lib/enhance2";
+import { FREE_TUNNEL_SOURCES, HARDENING_CHECKS, hardeningScore, t11 } from "../lib/hardening";
 import { DEFAULT_STACK, HIDE_METHODS, LOCAL_ENDPOINTS, TOR_BUNDLE_PLAN, WARP_COMMANDS,
   buildStack, generateDnscryptToml, generateTorrc, parseWarpStatus, t10,
   validateBridgeLine, validateOnionAddress } from "../lib/layers";
@@ -10,6 +11,15 @@ export function LayersPanel({ lang }: { lang: Lang }) {
   const [bridge, setBridge] = useState("");
   const [onion, setOnion] = useState("");
   const [warpOut, setWarpOut] = useState("");
+  const [serviceMsg, setServiceMsg] = useState("");
+  const [proven, setProven] = useState<string[]>([]);
+  const hardening = useMemo(() => hardeningScore(proven), [proven]);
+  const layerCall = async (fn: string) => {
+    const d = window.wickedDesktop as any;
+    if (!d?.[fn]) { setServiceMsg("Desktop service bridge unavailable — install the EXE."); return; }
+    try { const r = await d[fn](); setServiceMsg(`${r.command}: ${r.detail ?? r.errorCode ?? (r.success ? "ok" : "failed")}`); }
+    catch { setServiceMsg("Service unavailable — is Wicked Core running?"); }
+  };
   const verdict = useMemo(() => buildStack(stack), [stack]);
   const bridgeCheck = bridge.trim() ? validateBridgeLine(bridge) : null;
   const onionCheck = onion.trim() ? validateOnionAddress(onion) : null;
@@ -49,6 +59,25 @@ export function LayersPanel({ lang }: { lang: Lang }) {
     <textarea value={warpOut} onChange={e => setWarpOut(e.target.value)} rows={3} cols={60}
       placeholder="Status update: Connected" aria-label={t10(lang, "warp")}/>
     {warp && <p role="status">{warp.state} — {warp.note}</p>}
+    <h3>{t11(lang, "tor")} · {t11(lang, "warp")}</h3>
+    <p className="muted">Service controls: Tor ready only at Bootstrapped 100% (SOCKS 127.0.0.1:9050);
+      WARP is official-client detection only, never bundled or resold.</p>
+    <button onClick={() => layerCall("torStart")}>{t11(lang, "startTor")}</button>{" "}
+    <button onClick={() => layerCall("torStatus")}>{t11(lang, "checkTor")}</button>{" "}
+    <button onClick={() => layerCall("torStop")}>{t11(lang, "stopTor")}</button>{" "}
+    <button onClick={() => layerCall("warpStatus")}>{t11(lang, "checkWarp")}</button>
+    {serviceMsg && <p role="status">{serviceMsg}</p>}
+    <h3>{t11(lang, "sources")}</h3>
+    <ul>{FREE_TUNNEL_SOURCES.map(s => <li key={s.id}><b>{s.name}</b> — {s.kind}
+      {" · "}{s.sellable ? t11(lang, "sellable") : t11(lang, "ownUse")}
+      {s.officialClientOnly ? " · official app only" : ""}<br/>
+      <span className="muted">{s.catchNote}</span>{" "}
+      <a href={s.url} target="_blank" rel="noreferrer">Official page ↗</a></li>)}</ul>
+    <h3>{t11(lang, "hardening")}: {hardening.score}/{hardening.max}</h3>
+    {HARDENING_CHECKS.map(c => <label key={c.id} style={{ display: "block" }}>
+      <input type="checkbox" checked={proven.includes(c.id)}
+        onChange={() => setProven(p => p.includes(c.id) ? p.filter(x => x !== c.id) : [...p, c.id])}/>
+      {" "}{c.label} (+{c.points})<br/><span className="muted">{c.how}</span></label>)}
     <details><summary>Local anonymity endpoints + DNSCrypt config</summary>
       <ul>{LOCAL_ENDPOINTS.map(e => <li key={e.id}><b>{e.name}</b> {e.protocol}://{e.host}:{e.port} — {e.note}</li>)}</ul>
       <pre>{generateDnscryptToml().toml}</pre></details>

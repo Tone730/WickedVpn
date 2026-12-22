@@ -59,6 +59,7 @@ builder.Services.AddSingleton<IAccessKeyProvider, DpapiAccessKeyProvider>();
 // with Windows kill-switch/tunnel test evidence.
 builder.Services.AddSingleton<IKillSwitch, WfpKillSwitch>();
 builder.Services.AddSingleton<WireGuardTunnelEngine>();
+builder.Services.AddSingleton<ExternalLayers>();
 builder.Services.AddSingleton<IVpnEngine, VpnHoodEngine>();
 builder.Services.AddHostedService<WickedPipeServer>();
 await builder.Build().RunAsync();
