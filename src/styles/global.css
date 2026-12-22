@@ -56,3 +56,5 @@ html[data-theme="contrast"] body{background:#000}
 html[data-theme="contrast"] .side,html[data-theme="contrast"] .connect,html[data-theme="contrast"] .module,html[data-theme="contrast"] .panel{background:#000;border-color:#fff}
 html[data-theme="contrast"] p,html[data-theme="contrast"] small,html[data-theme="contrast"] .nav{color:#fff}
 @media(forced-colors:active){:where(button,input,select):focus-visible{outline:3px solid Highlight}}
+
+.free-connect{display:flex;flex-direction:column;gap:10px;margin-top:14px;text-align:left}.free-option{display:flex;justify-content:space-between;gap:12px;align-items:center;border:1px solid var(--border,#333);border-radius:12px;padding:10px 12px}.free-option small{display:block;opacity:.75}.free-option a{margin-left:8px;font-size:12px}
