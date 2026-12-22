@@ -234,7 +234,7 @@ public sealed class WickedPipeServer(
                 try
                 {
                     await engine.ConnectAsync(
-                        new ConnectRequest(request.ProfileId, request.AccessKeyReference),
+                        new ConnectRequest(request.ProfileId, request.AccessKeyReference, request.ConsentNoKillSwitch),
                         cancellationToken);
                     response = new IpcResponse(true, "connect", engine.Status);
                 }
@@ -453,6 +453,33 @@ public sealed class WickedPipeServer(
                 var nativeDisc = await externalLayers.NativeDisconnectAsync(request.LayerConfig, cancellationToken);
                 response = new IpcResponse(nativeDisc == "disconnected", "native-disconnect",
                     engine.Status, null, nativeDisc);
+                break;
+
+            case "vpnhood-provision":
+                // Access key from the user's OWN VpnHood SERVER -> DPAPI
+                // vault. Never logged/echoed; shape-checked like the UI.
+                var vhKey = (request.LayerConfig ?? string.Empty).Trim();
+                if (vhKey.Length is < 40 or > 4096 ||
+                    !System.Text.RegularExpressions.Regex.IsMatch(vhKey, @"^(vh:)?[A-Za-z0-9+/=_\-.]+$"))
+                {
+                    response = new IpcResponse(false, "vpnhood-provision", engine.Status,
+                        "VPNHOOD_KEY_INVALID", "invalid");
+                    break;
+                }
+                try
+                {
+                    Engine.DpapiAccessKeyProvider.Provision(vhKey.AsSpan());
+                    response = new IpcResponse(true, "vpnhood-provision", engine.Status, null, "provisioned");
+                }
+                catch (Exception)
+                {
+                    response = new IpcResponse(false, "vpnhood-provision", engine.Status,
+                        "VPNHOOD_PROVISION_FAILED", "faulted");
+                }
+                break;
+            case "vpnhood-status":
+                response = new IpcResponse(true, "vpnhood-status", engine.Status, null,
+                    engine.Status.Phase.ToString().ToLowerInvariant());
                 break;
 
             case "proxy-start":

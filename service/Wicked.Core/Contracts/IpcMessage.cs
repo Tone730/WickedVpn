@@ -10,7 +10,8 @@ public sealed record IpcRequest(
     // tor-start-bridges bridge lines / openvpn+amnezia config / native-connect
     // JSON (may hold a password): validated in service, never logged/echoed.
     string? LayerConfig = null,
-    bool EnableKillSwitch = false);
+    bool EnableKillSwitch = false,
+    bool ConsentNoKillSwitch = false);
 
 public sealed record IpcResponse(
     bool Success,

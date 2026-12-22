@@ -171,7 +171,7 @@ export function buildXrayConfig(uri: string) {
 }
 
 // ---- Hysteria2 ------------------------------------------------------------
-export interface Hy2Detailed { ok: boolean; error?: string; host?: string; port?: number; sni?: string; password?: string }
+export interface Hy2Detailed { ok: boolean; error?: string; host?: string; port?: number; sni?: string; password?: string; mport?: string }
 export function parseHysteria2Detailed(uri: string): Hy2Detailed {
   const m = String(uri ?? "").trim()
     .match(/^(?:hysteria2|hy2):\/\/([^@]+)@([a-zA-Z0-9.-]+):(\d{1,5})(?:\?([^#]*))?(?:#.*)?$/i);
@@ -183,9 +183,12 @@ export function parseHysteria2Detailed(uri: string): Hy2Detailed {
   const q = new URLSearchParams(m[4] ?? "");
   if (q.get("insecure") === "1")
     return { ok: false, error: "insecure=1 disables TLS verification — refused. Use a server with a real cert + sni." };
+  const mport = q.get("mport") ?? undefined;
+  if (mport && !/^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*$/.test(mport))
+    return { ok: false, error: "mport (port hopping) must look like 20000-30000." };
   if (q.get("obfs") && q.get("obfs") !== "salamander")
     return { ok: false, error: `Obfuscation '${q.get("obfs")}' not wired — plain or salamander only.` };
-  return { ok: true, host: m[2], port, password, sni: q.get("sni") ?? m[2] };
+  return { ok: true, host: m[2], port, password, sni: q.get("sni") ?? m[2], mport };
 }
 /** Hysteria2 client YAML. Contains the password — service only. */
 export function buildHysteriaYaml(uri: string) {
@@ -193,7 +196,7 @@ export function buildHysteriaYaml(uri: string) {
   if (!v.ok) return { ok: false as const, error: v.error };
   const q = new URLSearchParams(String(uri).split("?")[1]?.split("#")[0] ?? "");
   const lines = [
-    `server: ${v.host}:${v.port}`,
+    `server: ${v.host}:${v.mport ?? v.port}`, // mport = port hopping range
     `auth: ${JSON.stringify(v.password)}`,
     "tls:",
     `  sni: ${v.sni}`,
@@ -266,12 +269,18 @@ export const METHODS_MATRIX: MethodWiring[] = [
     note: "Bundled xray; SOCKS5 127.0.0.1:10808 + HTTP 10810. security=none/insecure refused." },
   { id: "hysteria2", name: "Hysteria2", wiring: "fully-wired", ipc: "proxy-start", fullDevice: false,
     note: "Bundled hysteria; SOCKS5 127.0.0.1:10809 + HTTP 10811. insecure=1 refused." },
+  { id: "wstunnel", name: "wstunnel relay (own server)", wiring: "fully-wired", ipc: "proxy-start", fullDevice: false,
+    note: "Bundled wstunnel 11.1.0 (BSD-3); SOCKS5 127.0.0.1:10812 over wss:// to your server. WireGuard-over-WS path for UDP-blocked networks." },
+  { id: "chisel", name: "Chisel relay (own server)", wiring: "fully-wired", ipc: "proxy-start", fullDevice: false,
+    note: "Bundled chisel 1.13.1 (MIT); SOCKS5 127.0.0.1:10813 to your chisel server (--socks5)." },
+  { id: "dnscrypt", name: "DNSCrypt proxy (encrypted DNS)", wiring: "fully-wired", ipc: "proxy-start", fullDevice: false,
+    note: "Bundled dnscrypt-proxy 2.1.22 (ISC); 127.0.0.1:5353 DNSSEC/no-log. DNS only, not a VPN." },
   { id: "warp", name: "Cloudflare WARP / MASQUE", wiring: "official-client", ipc: "warp-connect", fullDevice: true,
     note: "Official warp-cli only (fixed path); Wicked asks it to connect and reads real status back. Own use, never resold, no location choice." },
-  { id: "vpnhood", name: "VpnHood (original engine)", wiring: "guide", fullDevice: true,
-    note: "Access key validated + DPAPI vault guide; engine fails closed until kill-switch proof. WireGuard stays primary." },
+  { id: "vpnhood", name: "VpnHood (original engine, own server)", wiring: "fully-wired", ipc: "connect", fullDevice: true,
+    note: "v0.5.6 finished: key → DPAPI vault → consent connect (no proven kill switch, same model as WireGuard own-tunnel) → VpnHoodClient+WinTun. LGPL-2.1." },
   { id: "tuic", name: "TUIC v5", wiring: "guide", fullDevice: false,
-    note: "Link validated only — no TUIC engine bundled (Xray has none). Use sing-box/official client; no fake connect." },
+    note: "Link validated + sing-box config export (Settings v0.5.6 panel). GPL engine not bundled; no fake connect." },
   { id: "softether", name: "SoftEther / VPN Gate", wiring: "official-client", fullDevice: true,
     note: "Detect official client + manual .ovpn import (VPN Gate logs warning). Never scraped." },
   { id: "mesh", name: "Tailscale/NetBird/ZeroTier/Headscale exit nodes", wiring: "official-client", fullDevice: true,

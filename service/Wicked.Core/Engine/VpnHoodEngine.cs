@@ -32,8 +32,12 @@ public sealed class VpnHoodEngine(
     public async Task ConnectAsync(ConnectRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (!EngineFeatureFlags.KillSwitchEnforcementAvailable)
-            throw new InvalidOperationException("Connection is blocked until persistent Windows kill-switch enforcement is implemented and verified.");
+        // v0.5.6: own-server path with explicit no-kill-switch consent
+        // (mirrors WireGuard own-tunnel). Without consent AND without a
+        // proven kill switch, still fail closed.
+        if (!EngineFeatureFlags.KillSwitchEnforcementAvailable &&
+            !(EngineFeatureFlags.OwnVpnHoodTunnelAvailable && request.ConsentNoKillSwitch))
+            throw new InvalidOperationException("VpnHood needs explicit consent that no proven kill switch exists yet (or a proven kill switch). Nothing was connected.");
         if (string.IsNullOrWhiteSpace(request.ProfileId))
             throw new ArgumentException("A profile ID is required.", nameof(request));
         if (!string.Equals(request.AccessKeyReference, "vault:VpnHoodAccessKey", StringComparison.Ordinal))

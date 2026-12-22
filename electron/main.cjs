@@ -147,7 +147,7 @@ for (const [channel, command, timeout] of [
 }
 ipcMain.handle("wicked:proxy-start", async (event, kind, uri) => {
   assertTrustedFrame(event);
-  if (!["shadowsocks", "xray", "hysteria"].includes(kind) ||
+  if (!["shadowsocks", "xray", "hysteria", "wstunnel", "chisel", "dnscrypt"].includes(kind) ||
       typeof uri !== "string" || uri.length === 0 || uri.length > 4096)
     return { success: false, command: "proxy-start", errorCode: "INVALID_REQUEST" };
   return requestService({ command: "proxy-start", layerConfig: JSON.stringify({ kind, uri }) }, 30000);
@@ -158,7 +158,7 @@ for (const [channel, command] of [
 ]) {
   ipcMain.handle(channel, async (event, kind) => {
     assertTrustedFrame(event);
-    if (!["shadowsocks", "xray", "hysteria"].includes(kind))
+    if (!["shadowsocks", "xray", "hysteria", "wstunnel", "chisel", "dnscrypt"].includes(kind))
       return { success: false, command, errorCode: "INVALID_REQUEST" };
     return requestService({ command, layerConfig: kind }, 15000);
   });
@@ -174,6 +174,25 @@ for (const [channel, command, timeout] of [
     return requestService({ command }, timeout);
   });
 }
+// v0.5.6 VpnHood finished: provision own-server access key into DPAPI
+// vault (never stored/shown by UI), connect with explicit consent.
+ipcMain.handle("wicked:vpnhood-provision", async (event, key) => {
+  assertTrustedFrame(event);
+  if (typeof key !== "string" || key.length < 40 || key.length > 4096 || /\s/.test(key))
+    return { success: false, command: "vpnhood-provision", errorCode: "VPNHOOD_KEY_INVALID" };
+  return requestService({ command: "vpnhood-provision", layerConfig: key.trim() }, 30000);
+});
+ipcMain.handle("wicked:vpnhood-connect", async (event, consent) => {
+  assertTrustedFrame(event);
+  if (consent !== true)
+    return { success: false, command: "connect", errorCode: "CONSENT_REQUIRED" };
+  return requestService({ command: "connect", profileId: "vpnhood-own",
+    accessKeyReference: "vault:VpnHoodAccessKey", consentNoKillSwitch: true }, 60000);
+});
+ipcMain.handle("wicked:vpnhood-status", async event => {
+  assertTrustedFrame(event);
+  return requestService({ command: "vpnhood-status" }, 10000);
+});
 ipcMain.handle("wicked:disconnect", async event => {
   assertTrustedFrame(event);
   return requestService({ command: "disconnect" }, 45000);
