@@ -1,65 +1,70 @@
-// Zero-dependency HTTP server. Deploy free: Render/Railway/Replit/Fly
-// (see README.md — free tiers sleep and storage resets; beta only).
+// Zero-dependency HTTP server. DATA_FILE=/path/data.json persists grants across restarts.
 import { createServer } from "node:http";
-import { createStore, createAccount, verifyAccount, health, SAMPLE_DIRECTORY, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminAuthorized, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog } from "./core.mjs";
-
-const store = createStore();
-const allow = makeRateLimiter();
-const port = Number(process.env.PORT || 8080);
-
-function send(res, code, body) {
-  res.writeHead(code, { "content-type": "application/json",
-    "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, x-admin-token",
+import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
+import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification } from "./core.mjs";
+let store = createStore();
+const dataFile = process.env.DATA_FILE;
+if (dataFile && existsSync(dataFile)) { try { store = deserializeStore(readFileSync(dataFile,"utf8")); console.log("loaded",dataFile); } catch(e){ console.error("DATA_FILE load failed, starting empty",e.message); } }
+else if (dataFile) store.persistent = true;
+function save(){ if(!dataFile) return; try{ writeFileSync(dataFile+".tmp",serializeStore(store)); renameSync(dataFile+".tmp",dataFile); }catch(e){ console.error("save failed",e.message); } }
+const allow = makeRateLimiter(); const port = Number(process.env.PORT || 8080);
+function send(res, code, body, type="application/json") {
+  res.writeHead(code, { "content-type": type, "access-control-allow-origin": "*",
+    "access-control-allow-headers": "content-type, x-admin-token, x-admin-otp",
     "access-control-allow-methods": "GET,POST,OPTIONS" });
-  res.end(JSON.stringify(body));
+  res.end(type==="application/json" ? JSON.stringify(body) : body);
+}
+function adminGate(req,res,write){
+  const role = adminRole(process.env, req.headers["x-admin-token"]);
+  if(!role || !roleCan(role,write)){ send(res,401,{ok:false,error:role?"Viewer role is read-only.":"Admin disabled or bad token."}); return null; }
+  if(write && !totpValid(process.env.ADMIN_TOTP_SECRET, req.headers["x-admin-otp"])){
+    send(res,401,{ok:false,error:"Admin 2FA code required/invalid (x-admin-otp)."}); return null; }
+  return role;
 }
 const server = createServer((req, res) => {
   const ip = req.socket.remoteAddress || "unknown";
-  if (!allow(ip)) return send(res, 429, { ok: false, error: "Too many requests — wait a minute." });
+  if (!allow(ip)) return send(res, 429, { ok:false, error:"Too many requests — wait a minute." });
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url, "http://localhost");
-  if (req.method === "GET" && url.pathname === "/health") return send(res, 200, health(store));
-  if (req.method === "GET" && url.pathname === "/directory")
-    return send(res, 200, { ok: true, sample: true, locations: SAMPLE_DIRECTORY,
-      note: "Sample directory — no real servers yet." });
-  if (req.method === "GET" && url.pathname === "/plans")
-    return send(res, 200, { ok:true, payments:"not-open", plans:Object.values(PLANS),
-      note:"Planned pricing — nobody is charged until checkout + real locations are live." });
+  if (req.method === "GET" && url.pathname === "/health") return send(res,200,health(store));
+  if (req.method === "GET" && url.pathname === "/directory") return send(res,200,directoryOf(store));
+  if (req.method === "GET" && url.pathname === "/plans") return send(res,200,{ok:true,payments:"not-open",plans:Object.values(PLANS),note:"Planned pricing — nobody is charged until checkout + real locations are live."});
   if (req.method === "GET" && url.pathname.startsWith("/admin/")) {
-    if (!adminAuthorized(process.env.ADMIN_TOKEN, req.headers["x-admin-token"]))
-      return send(res, 401, { ok:false, error:"Admin disabled or bad token." });
-    if (url.pathname === "/admin/stats") return send(res, 200, adminStats(store));
-    if (url.pathname === "/admin/users") return send(res, 200, adminListUsers(store,
-      { status: url.searchParams.get("status") || undefined, plan: url.searchParams.get("plan") || undefined, q: url.searchParams.get("q") || undefined }));
-    if (url.pathname === "/admin/log") return send(res, 200, adminLog(store));
-    return send(res, 404, { ok:false, error:"Not found." });
+    if(!adminGate(req,res,false)) return;
+    if (url.pathname === "/admin/stats") return send(res,200,{...adminStats(store),revenue:revenueStats(store),usage:usageStats(store)});
+    if (url.pathname === "/admin/revenue") return send(res,200,revenueStats(store));
+    if (url.pathname === "/admin/servers") return send(res,200,adminServers(store));
+    if (url.pathname === "/admin/usage") return send(res,200,usageStats(store));
+    if (url.pathname === "/admin/settings") return send(res,200,adminSettings(store));
+    if (url.pathname === "/admin/users") return send(res,200,adminListUsers(store,{status:url.searchParams.get("status")||undefined,plan:url.searchParams.get("plan")||undefined,q:url.searchParams.get("q")||undefined}));
+    if (url.pathname === "/admin/users.csv") return send(res,200,usersCsv(store,{status:url.searchParams.get("status")||undefined,plan:url.searchParams.get("plan")||undefined,q:url.searchParams.get("q")||undefined}),"text/csv");
+    if (url.pathname === "/admin/log") return send(res,200,adminLog(store));
+    if (url.pathname === "/admin/log.csv") return send(res,200,logCsv(store),"text/csv");
+    return send(res,404,{ok:false,error:"Not found."});
   }
-  if (req.method === "POST" && ["/account","/account/verify","/account/device","/account/device/remove","/account/referral","/admin/plan","/admin/action","/admin/bulk"].includes(url.pathname)) {
-    let raw = "";
-    req.on("data", c => { raw += c; if (raw.length > 4096) req.destroy(); });
-    req.on("end", () => {
-      if (url.pathname === "/account") return send(res, 201, { ok: true, ...createAccount(store) });
-      let body = {}; try { body = JSON.parse(raw || "{}"); } catch { /* handled below */ }
+  const posts=["/account","/account/verify","/account/device","/account/device/remove","/account/referral","/admin/plan","/admin/action","/admin/bulk","/admin/server","/admin/usage","/admin/settings"];
+  if (req.method === "POST" && posts.includes(url.pathname)) {
+    let raw=""; req.on("data",c=>{raw+=c; if(raw.length>4096) req.destroy();});
+    req.on("end",()=>{
+      if (url.pathname === "/account"){ const r={ok:true,...createAccount(store)}; queueNotification(store,"account-created","pending"); save(); return send(res,201,r); }
+      let body={}; try{body=JSON.parse(raw||"{}");}catch{}
       let result;
-      if (url.pathname === "/account/device") result = registerDevice(store, body.accountNumber, body.deviceId);
-      else if (url.pathname === "/account/device/remove") result = removeDevice(store, body.accountNumber, body.deviceId);
-      else if (url.pathname === "/account/referral") result = body.code
-        ? applyReferral(store, body.accountNumber, body.code)
-        : (verifyAccount(store, body.accountNumber).ok
-            ? { ok:true, code: referralCode(body.accountNumber) }
-            : verifyAccount(store, body.accountNumber));
+      if (url.pathname === "/account/device") result=registerDevice(store,body.accountNumber,body.deviceId);
+      else if (url.pathname === "/account/device/remove") result=removeDevice(store,body.accountNumber,body.deviceId);
+      else if (url.pathname === "/account/referral") result=body.code?applyReferral(store,body.accountNumber,body.code):(verifyAccount(store,body.accountNumber).ok?{ok:true,code:referralCode(body.accountNumber)}:verifyAccount(store,body.accountNumber));
       else if (url.pathname.startsWith("/admin/")) {
-        if (!adminAuthorized(process.env.ADMIN_TOKEN, req.headers["x-admin-token"]))
-          return send(res, 401, { ok:false, error:"Admin disabled or bad token." });
-        if (url.pathname === "/admin/plan") result = adminSetPlan(store, body.accountNumber, body.plan);
-        else if (url.pathname === "/admin/action") result = adminAction(store, body.userId || body.accountNumber, body.action, body);
-        else result = adminBulk(store, body.action, body.filter || {}, body);
+        if(!adminGate(req,res,true)) return;
+        if (url.pathname === "/admin/plan") result=adminSetPlan(store,body.accountNumber,body.plan);
+        else if (url.pathname === "/admin/action"){ result=adminAction(store,body.userId||body.accountNumber,body.action,body); if(result.ok) queueNotification(store,"admin-action",body.action); }
+        else if (url.pathname === "/admin/server") result=adminServerAction(store,body.action,body.server||body);
+        else if (url.pathname === "/admin/usage") result=recordUsage(store,body.userId||body.accountNumber,body.bytesIn,body.bytesOut,body.serverId);
+        else if (url.pathname === "/admin/settings") result=setAdminSettings(store,body);
+        else result=adminBulk(store,body.action,body.filter||{},body);
       }
-      else result = verifyAccount(store, body.accountNumber);
-      return send(res, result.ok ? 200 : 400, result);
-    });
-    return;
+      else result=verifyAccount(store,body.accountNumber);
+      save(); return send(res,result.ok?200:400,result);
+    }); return;
   }
-  return send(res, 404, { ok: false, error: "Not found." });
+  return send(res,404,{ok:false,error:"Not found."});
 });
-server.listen(port, () => console.log(`wicked-vpn-backend listening on ${port}`));
+server.listen(port,()=>console.log(`wicked-vpn-backend listening on ${port}`));
