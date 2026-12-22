@@ -32,7 +32,8 @@ export function Methods2Panel({ lang }: { lang: Lang }) {
       placeholder={"client\nremote vpn.example.com 1194\nproto udp\n<ca>…</ca>"} aria-label="OpenVPN config" />
     {ovpnCheck && <p><small>{ovpnCheck.ok ? `✓ ${ovpnCheck.remote}:${ovpnCheck.port}/${ovpnCheck.proto} — ${ovpnCheck.note}` : `✗ ${ovpnCheck.error}`}</small></p>}
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-      <button className="outline" disabled={busy || !ovpnCheck?.ok} onClick={() => call("openVpnStart", ovpn)}>
+      <button className="outline" disabled={busy} onClick={() => ovpnCheck?.ok ? call("openVpnStart", ovpn)
+        : setMsg(es ? "Pega primero un .ovpn válido (o impórtalo desde Conectar en Inicio: Proton/Windscribe/Calyx/Riseup/VPN Gate)." : "Paste a valid .ovpn first — or import one from Connect on Overview (Proton/Windscribe/Calyx/Riseup/VPN Gate). Nothing was started.")}>
         {es ? "Conectar OpenVPN" : "Connect OpenVPN"}</button>
       <button className="outline" disabled={busy} onClick={() => call("openVpnStatus")}>Status</button>
       <button className="outline" disabled={busy} onClick={() => call("openVpnStop")}>
@@ -45,7 +46,8 @@ export function Methods2Panel({ lang }: { lang: Lang }) {
       ? `✓ ${awgCheck.endpoint} · params ${Object.keys(awgCheck.params).join(",") || "none (plain WG)"}${awgCheck.fullTunnel ? " · full tunnel" : " · ⚠️ not full tunnel"}`
       : `✗ ${awgCheck.error}`}</small></p>}
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-      <button className="outline" disabled={busy || !awgCheck?.ok} onClick={() => call("amneziaStart", awg)}>
+      <button className="outline" disabled={busy} onClick={() => awgCheck?.ok ? call("amneziaStart", awg)
+        : setMsg(es ? "Pega primero una config AmneziaWG válida (o impórtala desde Conectar en Inicio)." : "Paste a valid AmneziaWG config first — or import one from Connect on Overview. Nothing was started.")}>
         {es ? "Conectar AmneziaWG" : "Connect AmneziaWG"}</button>
       <button className="outline" disabled={busy} onClick={() => call("amneziaStatus")}>Status</button>
       <button className="outline" disabled={busy} onClick={() => call("amneziaStop")}>

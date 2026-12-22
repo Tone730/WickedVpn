@@ -44,6 +44,20 @@ declare global {
       torStart?: () => Promise<ServiceResponse>;
       torStop?: () => Promise<ServiceResponse>;
       torStatus?: () => Promise<ServiceResponse>;
+      warpConnect?: () => Promise<ServiceResponse>;
+      warpDisconnect?: () => Promise<ServiceResponse>;
+      torStartBridges?: (bridges: string) => Promise<ServiceResponse>;
+      appsDetect?: () => Promise<ServiceResponse>;
+      enginesStatus?: () => Promise<ServiceResponse>;
+      openVpnStart?: (config: string) => Promise<ServiceResponse>;
+      openVpnStatus?: () => Promise<ServiceResponse>;
+      openVpnStop?: () => Promise<ServiceResponse>;
+      amneziaStart?: (config: string) => Promise<ServiceResponse>;
+      amneziaStatus?: () => Promise<ServiceResponse>;
+      amneziaStop?: () => Promise<ServiceResponse>;
+      nativeConnect?: (json: string) => Promise<ServiceResponse>;
+      nativeStatus?: (kind: string) => Promise<ServiceResponse>;
+      nativeDisconnect?: (kind: string) => Promise<ServiceResponse>;
     };
   }
 }

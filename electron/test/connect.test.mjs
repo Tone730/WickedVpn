@@ -9,10 +9,10 @@ test("connect never dead: no/sample selection opens free chooser", () => {
   assert.equal(connectAction({ connected: false, transitioning: true, busy: false, selectedSample: false }), "working");
 });
 test("free options cover import, home, tor; App wires chooser, no disabled sample block", () => {
-  assert.deepEqual(FREE_CONNECT_OPTIONS.map(o => o.id), ["import", "home", "tor"]);
+  assert.deepEqual(FREE_CONNECT_OPTIONS.map(o => o.id), ["import", "home", "tor"]); // v0.5.2 core trio; v0.5.3 catalog in freetunnels.test
   const app = readFileSync(new URL("../../src/app/App.tsx", import.meta.url), "utf8");
   assert.ok(app.includes("FreeConnectPanel") && app.includes("free-chooser"));
   assert.ok(!app.includes("(!connected&&!selected)"), "old dead-button disable must stay gone");
   const panel = readFileSync(new URL("../../src/app/FreeConnectPanel.tsx", import.meta.url), "utf8");
-  assert.ok(panel.includes("connectWireGuard") && panel.includes("torStart") && panel.includes("parseWireGuardConfig"));
+  assert.ok(panel.includes("FREE_TUNNELS") && panel.includes("torStart") && panel.includes("validateImport"));
 });

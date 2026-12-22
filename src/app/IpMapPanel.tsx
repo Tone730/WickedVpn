@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Gauge, MapPin, ShieldCheck } from "lucide-react";
 import type { Lang } from "../lib/enhance2";
-import { LOCATION_COORDS, project } from "../lib/enhance3";
-import { IP_LOOKUP_ENDPOINTS, IP_LOOKUP_PRIVACY_NOTE, parseIpLookup, pinFor, arcPath,
+import { LOCATION_COORDS } from "../lib/enhance3";
+import { LAND_PATHS, projectMap, mapArc } from "../lib/worldmap";
+import { FREE_LOCATIONS, FREE_LOCATION_PROVIDERS, FREE_LOCATION_NOTE, NO_PIN_FREE, locationsByProvider, type FreeLocation } from "../lib/freelocations";
+import { IP_LOOKUP_ENDPOINTS, IP_LOOKUP_PRIVACY_NOTE, parseIpLookup, pinFor,
   ipHideVerdict, locationMatch, privacyVerdict, fastestServer, speedTuning,
   EXTRA_METHODS, parseProxyUri, t7, type IpInfo } from "../lib/ipmap";
 
@@ -21,6 +23,9 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect }: {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [uri, setUri] = useState("");
+  const [zoom, setZoom] = useState(1);
+  const [provider, setProvider] = useState("all");
+  const [pickedFree, setPickedFree] = useState<FreeLocation | null>(null); // 1 = whole world, offline landmass map (no tiles)
   const prevPhase = useRef(phase);
 
   const check = useCallback(async () => {
@@ -64,31 +69,57 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect }: {
   const uriResult = uri.trim() ? parseProxyUri(uri) : null;
   const bPin = before ? pinFor(before) : null, aPin = after ? pinFor(after) : null;
   const pickedCoords = picked ? LOCATION_COORDS[picked.id] : null;
-  const pPin = pickedCoords ? project(pickedCoords.lat, pickedCoords.lon) : null;
+  const pPin = pickedCoords ? projectMap(pickedCoords.lat, pickedCoords.lon) : null;
 
   return <>
     <section className="module"><div className="module-title"><div>
       <h2><MapPin size={17}/> {t7(lang, "title")}</h2>
       <p>{connected ? "Connected — pin shows where your exit IP is located." : "Not connected — pin shows your real IP location. Connect, then check again to see it move."}</p></div>
       <span className="data-tag">{after ? `EXIT: ${after.city.toUpperCase()}, ${after.countryCode}` : "NOT CHECKED"}</span></div>
-      <svg viewBox="0 0 100 50" role="img" aria-label={t7(lang, "title")}
-        style={{ width: "100%", background: "rgba(127,127,127,.12)", borderRadius: 12 }}>
-        {[0, 12.5, 25, 37.5].map(y => <line key={y} x1="0" x2="100" y1={y} y2={y} stroke="rgba(127,127,127,.3)" strokeWidth=".2"/>)}
-        {[0, 25, 50, 75, 100].map(x => <line key={x} y1="0" y2="50" x1={x} x2={x} stroke="rgba(127,127,127,.3)" strokeWidth=".2"/>)}
-        {locations.filter(l => LOCATION_COORDS[l.id]).map(l => { const c = LOCATION_COORDS[l.id]; const p = project(c.lat, c.lon);
-          return <circle key={l.id} cx={p.x} cy={p.y / 2} r=".7" fill="rgba(127,127,127,.7)" style={{ cursor: "pointer" }}
-            onClick={() => onSelect(l)}><title>{l.city}, {l.country}{l.sample ? " (sample)" : ""} — click to select</title></circle>; })}
-        {bPin && aPin && before!.ip !== after!.ip &&
-          <path d={arcPath(bPin, aPin)} fill="none" stroke="#3fb950" strokeWidth=".45" strokeDasharray="1.4 1"/>}
-        {pPin && <g><circle cx={pPin.x} cy={pPin.y / 2} r="1.5" fill="none" stroke="#d29922" strokeWidth=".45">
-          <title>Selected: {picked!.city}, {picked!.country}</title></circle></g>}
-        {bPin && <g><circle cx={bPin.x} cy={bPin.y / 2} r="1.15" fill="#8b949e"/>
-          <text x={bPin.x + 1.7} y={bPin.y / 2 + .8} fontSize="2.3" fill="currentColor">{before!.city} (real)</text></g>}
-        {aPin && after!.ip !== before?.ip && <g>
-          <circle cx={aPin.x} cy={aPin.y / 2} r="1.7" fill="#3fb950" opacity=".35"/>
-          <circle cx={aPin.x} cy={aPin.y / 2} r="1.15" fill="#3fb950"/>
-          <text x={aPin.x + 1.7} y={aPin.y / 2 + .8} fontSize="2.3" fill="currentColor">{after!.city} (exit)</text></g>}
-      </svg>
+      {(() => { const focus = aPin ?? bPin ?? pPin ?? { x: 50, y: 25 };
+        const w = 100 / zoom, h = 50 / zoom;
+        const vx = Math.max(0, Math.min(100 - w, focus.x - w / 2));
+        const vy = Math.max(0, Math.min(50 - h, focus.y - h / 2));
+        return <>
+        <svg viewBox={`${vx} ${vy} ${w} ${h}`} role="img" aria-label={t7(lang, "title")}
+          style={{ width: "100%", background: "linear-gradient(180deg,#0b2a4a,#0e3a5f)", borderRadius: 12 }}>
+          {[0, 12.5, 25, 37.5, 50].map(y => <line key={y} x1="0" x2="100" y1={y} y2={y} stroke="rgba(255,255,255,.14)" strokeWidth=".15"/>)}
+          {[0, 25, 50, 75, 100].map(x => <line key={x} y1="0" y2="50" x1={x} x2={x} stroke="rgba(255,255,255,.14)" strokeWidth=".15"/>)}
+          {LAND_PATHS.map(c => <path key={c.id} d={c.d} fill="#2e7d4f" stroke="#9fd8b4" strokeWidth=".18" strokeLinejoin="round">
+            <title>{lang === "es" ? c.labelEs : c.label}</title></path>)}
+          {zoom <= 2 && LAND_PATHS.filter(c => ["north-america","south-america","africa","europe","asia","australia"].includes(c.id))
+            .map(c => <text key={c.id} x={c.labelX} y={c.labelY} fontSize="2.1" textAnchor="middle"
+              fill="rgba(255,255,255,.75)" style={{ pointerEvents: "none" }}>{lang === "es" ? c.labelEs : c.label}</text>)}
+          {locations.filter(l => LOCATION_COORDS[l.id]).map(l => { const c = LOCATION_COORDS[l.id]; const p = projectMap(c.lat, c.lon);
+            return <circle key={l.id} cx={p.x} cy={p.y} r=".75" fill={l.sample ? "none" : "#58a6ff"}
+              stroke={l.sample ? "#d29922" : "#58a6ff"} strokeWidth=".3" style={{ cursor: "pointer" }}
+              onClick={() => onSelect(l)}><title>{l.city}, {l.country}{l.sample ? " (sample — cannot tunnel)" : " (real)"} — click to select</title></circle>; })}
+          {locationsByProvider(provider).map(l => { const p = projectMap(l.lat, l.lon);
+            return <circle key={l.id} cx={p.x} cy={p.y} r=".85" fill="#f778ba" stroke="#fff" strokeWidth=".22"
+              style={{ cursor: "pointer" }} onClick={() => setPickedFree(l)}>
+              <title>{l.provider} — {l.city}, {l.country} (provider free location, not Wicked) — click</title></circle>; })}
+          {bPin && aPin && before!.ip !== after!.ip &&
+            <path d={mapArc(bPin, aPin)} fill="none" stroke="#3fb950" strokeWidth=".45" strokeDasharray="1.4 1"/>}
+          {pPin && <circle cx={pPin.x} cy={pPin.y} r="1.6" fill="none" stroke="#d29922" strokeWidth=".45">
+            <title>Selected: {picked!.city}, {picked!.country}</title></circle>}
+          {bPin && <g><circle cx={bPin.x} cy={bPin.y} r="1.15" fill="#8b949e" stroke="#fff" strokeWidth=".25"/>
+            <text x={bPin.x + 1.7} y={bPin.y + .8} fontSize="2.3" fill="#fff">{before!.city} ({lang === "es" ? "real" : "real"})</text></g>}
+          {aPin && after!.ip !== before?.ip && <g>
+            <circle cx={aPin.x} cy={aPin.y} r="1.9" fill="#3fb950" opacity=".35"/>
+            <circle cx={aPin.x} cy={aPin.y} r="1.15" fill="#3fb950" stroke="#fff" strokeWidth=".25"/>
+            <text x={aPin.x + 1.7} y={aPin.y + .8} fontSize="2.3" fill="#fff">{after!.city} ({lang === "es" ? "salida" : "exit"})</text></g>}
+        </svg>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}>
+          <button className="outline" style={{ width: "auto", marginTop: 0 }} aria-label="Zoom map in"
+            onClick={() => setZoom(z => Math.min(4, z * 2))}>＋</button>
+          <button className="outline" style={{ width: "auto", marginTop: 0 }} aria-label="Zoom map out"
+            onClick={() => setZoom(z => Math.max(1, z / 2))}>－</button>
+          <button className="outline" style={{ width: "auto", marginTop: 0 }}
+            onClick={() => setZoom(1)}>{lang === "es" ? "Mundo entero" : "Whole world"}</button>
+          <small>{lang === "es"
+            ? "Mapa offline (sin mosaicos). ○ muestra = no conecta · ● real · gris = tu IP real · verde = salida"
+            : "Offline map (no tiles, no tile-server leak). ○ sample = cannot tunnel · ● real · gray = your real IP · green = exit"}</small>
+        </div></>; })()}
       <div className="setting-row"><div><b>{t7(lang, "before")}</b>
         <small>{before ? `${before.ip} · ${before.city}, ${before.region} ${before.country} · ${before.isp}` : "Not checked yet — check while disconnected."}</small></div></div>
       <div className="setting-row"><div><b>{t7(lang, "after")}</b>
@@ -108,6 +139,23 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect }: {
           aria-label="Toggle auto IP check" onClick={() => setAuto(v => {
             localStorage.setItem("wicked.ipAutoCheck", v ? "0" : "1"); return !v; })}><i/></button></div>
       {msg && <div className="module-foot">{msg}</div>}
+      <div className="setting-row"><div><b>{lang === "es" ? "Ubicaciones gratis de proveedores" : "Free provider locations"} ({locationsByProvider(provider).length}/{FREE_LOCATIONS.length})</b>
+        <small>{FREE_LOCATION_NOTE}</small></div>
+        <select value={provider} aria-label="Filter free locations by provider" onChange={e => setProvider(e.target.value)}>
+          <option value="all">{lang === "es" ? "Todos los proveedores" : "All providers"}</option>
+          {FREE_LOCATION_PROVIDERS.map(p => <option key={p} value={p}>{p}</option>)}
+        </select></div>
+      {pickedFree && <div className="module-foot" role="status">
+        <b>{pickedFree.provider} — {pickedFree.city}, {pickedFree.country}</b> · {pickedFree.limits}
+        {pickedFree.verified ? " · checked on official page 2026-12-22" : " · list reported, check official page"}
+        {" "}→ Connect via Overview → Connect → that provider's import/official app. Not a Wicked server; no ping/load faked.</div>}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+        {locationsByProvider(provider).map(l =>
+          <button key={l.id} className="outline" style={{ width: "auto", marginTop: 0 }}
+            onClick={() => setPickedFree(l)}>{l.provider.split(" ")[0]} · {l.country}</button>)}
+      </div>
+      {NO_PIN_FREE.map(n => <div className="setting-row" key={n.provider}><div>
+        <b>{n.provider}</b><small>{n.detail} (no map pin — location automatic/varies, not invented)</small></div></div>)}
     </section>
 
     <section className="module"><div className="module-title"><div>
