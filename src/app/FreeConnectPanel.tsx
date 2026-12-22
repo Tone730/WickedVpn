@@ -30,9 +30,12 @@ export function FreeConnectPanel({ lang, onGoSettings }: { lang: Lang; onGoSetti
       if (!v.ok) throw new Error(v.detail);
       if (!v.connectVia) { setMsg(v.detail); return; }
       const d = bridge();
-      const fn = d?.[v.connectVia];
+      // v0.5.5 proxy engines: connectVia "proxyStart:<kind>".
+      const proxyKind = v.connectVia.startsWith("proxyStart:") ? v.connectVia.slice(11) : null;
+      const fn = proxyKind ? d?.proxyStart : d?.[v.connectVia];
       if (!fn) throw new Error("Desktop service bridge unavailable — install the current EXE. No tunnel is active.");
-      const r: any = v.connectVia === "connectWireGuard" ? await fn(text, killOptIn()) : await fn(text);
+      const r: any = proxyKind ? await fn(proxyKind, text.trim())
+        : v.connectVia === "connectWireGuard" ? await fn(text, killOptIn()) : await fn(text);
       if (r && r.success === false)
         throw new Error(`Service refused (${r.errorCode || "unknown"}). No tunnel is active — check the config is fresh and UDP/TCP isn't blocked.`);
       setMsg(`${v.detail} ${r?.detail ?? ""} Watch the status above — Connected only after a real handshake, then check your IP on the map.`);
@@ -66,10 +69,24 @@ export function FreeConnectPanel({ lang, onGoSettings }: { lang: Lang; onGoSetti
     finally { setBusy(""); }
   };
 
-  const validateKey = (t: FreeTunnel) => {
-    const v = validateImport(keys[t.id] ?? "");
-    setMsg(v.detail);
-    if (v.ok) setKeys(k => ({ ...k, [t.id]: "" })); // don't keep secrets sitting in the UI
+  const validateKey = async (t: FreeTunnel) => {
+    // v0.5.5: Connect actually starts the bundled proxy engine.
+    const text = (keys[t.id] ?? "").trim();
+    const v = validateImport(text);
+    if (!v.ok || !v.connectVia) { setMsg(v.detail); return; }
+    setBusy(t.id); setMsg("");
+    try {
+      const d = bridge();
+      const proxyKind = v.connectVia.startsWith("proxyStart:") ? v.connectVia.slice(11) : null;
+      const fn = proxyKind ? d?.proxyStart : d?.[v.connectVia];
+      if (!fn) throw new Error("Desktop service bridge unavailable — install the current EXE. Nothing is connected.");
+      const r: any = proxyKind ? await fn(proxyKind, text) : await fn(text);
+      if (r && r.success === false)
+        throw new Error(`Service refused (${r.errorCode || "unknown"}): ${r.detail || ""} Nothing was faked — check the link/server and that the engine is bundled (Settings → Methods).`);
+      setKeys(k => ({ ...k, [t.id]: "" })); // don't keep secrets sitting in the UI
+      setMsg(`${v.detail} Engine state: ${r?.detail || "starting"}. Point your app/browser at the SOCKS5 address, then run the IP health check above.`);
+    } catch (e: any) { setMsg(e?.message || "Connect failed — nothing was faked."); }
+    finally { setBusy(""); }
   };
 
   const lookupIp = async (): Promise<IpInfo> => {

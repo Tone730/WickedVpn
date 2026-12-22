@@ -145,6 +145,24 @@ for (const [channel, command, timeout] of [
     return requestService({ command, layerConfig }, timeout);
   });
 }
+ipcMain.handle("wicked:proxy-start", async (event, kind, uri) => {
+  assertTrustedFrame(event);
+  if (!["shadowsocks", "xray", "hysteria"].includes(kind) ||
+      typeof uri !== "string" || uri.length === 0 || uri.length > 4096)
+    return { success: false, command: "proxy-start", errorCode: "INVALID_REQUEST" };
+  return requestService({ command: "proxy-start", layerConfig: JSON.stringify({ kind, uri }) }, 30000);
+});
+for (const [channel, command] of [
+  ["wicked:proxy-status", "proxy-status"],
+  ["wicked:proxy-stop", "proxy-stop"],
+]) {
+  ipcMain.handle(channel, async (event, kind) => {
+    assertTrustedFrame(event);
+    if (!["shadowsocks", "xray", "hysteria"].includes(kind))
+      return { success: false, command, errorCode: "INVALID_REQUEST" };
+    return requestService({ command, layerConfig: kind }, 15000);
+  });
+}
 for (const [channel, command, timeout] of [
   ["wicked:openvpn-status", "openvpn-status", 10000],
   ["wicked:openvpn-stop", "openvpn-stop", 15000],

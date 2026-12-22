@@ -5,15 +5,15 @@
 // end-to-end in the service, the entry says validate/guide — never a fake
 // "connected". Connect only counts after a real handshake + IP check.
 import { parseWireGuardConfig } from "./vpn-core.ts";
-import { parseShadowsocksUri } from "./methods.ts";
 import { checkOpenVpnConnect, parseAmneziaWgConfig } from "./methods2.ts";
 import { parseProxyUri } from "./ipmap.ts";
+import { validateProxyUri } from "./methods3.ts";
 
 export type TunnelAction =
   | "wg-import"    // pick .conf -> validate -> bundled WireGuard connect (handshake-verified)
   | "ovpn-import"  // pick .ovpn -> validate (script hooks refused) -> bundled OpenVPN connect
   | "awg-import"   // pick AmneziaWG .conf -> validate -> bundled AmneziaWG connect
-  | "key-import"   // paste ss:// / vless:// / hysteria2:// / tuic:// -> validate (engine start not auto-wired; honest)
+  | "key-import"   // paste ss:// / vless:// / vmess:// / trojan:// / hysteria2:// -> validate + start bundled proxy engine (tuic validate-only)
   | "tor"          // start/stop bundled Tor now
   | "warp"         // official WARP client detect/connect/disconnect
   | "detect"       // detect official app in fixed paths + official download link
@@ -148,23 +148,23 @@ export const FREE_TUNNELS: FreeTunnel[] = [
   T({ id: "outline-ss", name: "Outline access key (ss://, own server)", action: "key-import", rank: 18,
     detectId: "outline", url: "https://getoutline.org/",
     free: "Outline is free/open-source software (not a VPN service): run your own Shadowsocks server, generate access keys in Outline Manager. Hosting is NOT automatically free — your VPS/home box costs what it costs (Oracle Always Free/home can be $0).",
-    limits: "No official free access keys (beware scam key sites). Key validated here; engine auto-start not wired yet — no fake connection.",
-    steps: "Run Outline Manager on your server → copy the ss:// access key → paste here to validate (password never shown), connect with the official Outline client until engine start is wired." }),
+    limits: "No official free access keys (beware scam key sites). Paste key + Connect runs bundled sslocal (SOCKS5 127.0.0.1:1080, proxy not full-device).",
+    steps: "Run Outline Manager on your server → copy the ss:// access key → paste here → Connect. Point apps/system proxy at SOCKS5 127.0.0.1:1080, verify IP moves." }),
   T({ id: "shadowsocks-ss", name: "Shadowsocks ss:// (own server)", action: "key-import", rank: 19,
     url: "https://shadowsocks.org/",
     free: "Free/open-source protocol; bundled shadowsocks-rust engine is pinned in the build.",
-    limits: "Needs your own server. SOCKS proxy, not full-device VPN. Validated here; auto-start not wired yet — no fake connect.",
-    steps: "Paste an ss:// link for a server you own to validate it (password never shown)." }),
-  T({ id: "xray-vless", name: "Xray VLESS link (own server)", action: "key-import", rank: 20,
+    limits: "Needs your own server. SOCKS proxy, not full-device VPN. Bundled sslocal starts in-app (v0.5.5).",
+    steps: "Paste an ss:// link for a server you own → Connect. SOCKS5 127.0.0.1:1080; verify IP moves." }),
+  T({ id: "xray-vless", name: "Xray VLESS/VMess/Trojan link (own server)", action: "key-import", rank: 20,
     url: "https://github.com/XTLS/Xray-core",
     free: "Xray-core is free/open-source; bundled engine is pinned in the build.",
-    limits: "Needs your own server; security=none links are refused. Validated here; auto-start not wired yet — no fake connect.",
-    steps: "Paste a vless:// link for a server you own to validate it." }),
-  T({ id: "hysteria2", name: "Hysteria2 / TUIC link (own server)", action: "key-import", rank: 21,
+    limits: "Needs your own server; security=none/insecure links refused. Bundled Xray starts in-app (SOCKS5 127.0.0.1:10808).",
+    steps: "Paste a vless:// / vmess:// / trojan:// link for a server you own → Connect. Verify IP moves." }),
+  T({ id: "hysteria2", name: "Hysteria2 link (own server) · TUIC validate-only", action: "key-import", rank: 21,
     url: "https://v2.hysteria.network/",
     free: "Hysteria is free/open-source (QUIC-based, fast on lossy links); bundled engine pinned.",
-    limits: "Needs your own server. Validated here; auto-start not wired yet — no fake connect.",
-    steps: "Paste a hysteria2:// or tuic:// link for a server you own to validate it." }),
+    limits: "Needs your own server; insecure=1 refused. Bundled Hysteria2 starts in-app (SOCKS5 127.0.0.1:10809). TUIC has no bundled engine — validated only, no fake connect.",
+    steps: "Paste a hysteria2:// link → Connect. tuic:// links validate here; connect those with sing-box/official client." }),
   T({ id: "i2p", name: "I2P (anonymity network)", action: "guide", rank: 22,
     detectId: "i2p", url: "https://geti2p.net/",
     free: "Free/open-source anonymity network, no account.",
@@ -337,7 +337,7 @@ export type ImportKind = "wireguard" | "openvpn" | "amneziawg" | "shadowsocks" |
 export function detectImportKind(text: string): ImportKind {
   const t = String(text ?? "").trim();
   if (/^ss:\/\//i.test(t)) return "shadowsocks";
-  if (/^(vless|hysteria2|hy2|tuic):\/\//i.test(t)) return "proxy-uri";
+  if (/^(vless|vmess|trojan|hysteria2|hy2|tuic):\/\//i.test(t)) return "proxy-uri";
   if (/^\s*(client|dev\s|remote\s|proto\s)/m.test(t) && !/\[Interface\]/.test(t)) return "openvpn";
   if (/\[Interface\]/.test(t) && /^\s*(Jc|Jmin|Jmax|S1|S2|H1|H2|H3|H4)\s*=/m.test(t)) return "amneziawg";
   if (/\[Interface\]/.test(t) && /\[Peer\]/.test(t)) return "wireguard";
@@ -370,23 +370,27 @@ export function validateImport(text: string): ImportVerdict {
         ? { kind, ok: true, connectVia: "openVpnStart", detail: `Valid OpenVPN config → ${v.remote}:${v.port}/${v.proto}. ${v.note}` }
         : { kind, ok: false, connectVia: null, detail: "Refused: " + v.error };
     }
-    case "shadowsocks": {
-      const v = parseShadowsocksUri(t);
-      return v.ok
-        ? { kind, ok: true, connectVia: null, detail: `Valid Shadowsocks/Outline key → ${v.host}:${v.port} (${v.method}). Password not shown. Engine auto-start is not wired yet — connect with the official client; Wicked will not fake it.` }
-        : { kind, ok: false, connectVia: null, detail: "Refused: " + (v.error ?? "invalid ss:// key") };
-    }
+    case "shadowsocks":
     case "proxy-uri": {
-      const v = parseProxyUri(t);
-      return v.ok
-        ? { kind, ok: true, connectVia: null, detail: `Valid ${v.protocol} link → ${v.host}:${v.port} (${v.security}). Engine auto-start is not wired yet — validated only, no fake connection.` }
-        : { kind, ok: false, connectVia: null, detail: "Refused: " + v.error };
+      // v0.5.5: bundled sslocal/xray/hysteria actually start via the
+      // service. TUIC has no bundled engine — validate-only, honestly.
+      if (/^tuic:\/\//i.test(t)) {
+        const v = parseProxyUri(t);
+        return v.ok
+          ? { kind, ok: true, connectVia: null, detail: `Valid TUIC link → ${v.host}:${v.port}. No TUIC engine is bundled — connect with sing-box/official client; Wicked will not fake it.` }
+          : { kind, ok: false, connectVia: null, detail: "Refused: " + v.error };
+      }
+      const v = validateProxyUri(t);
+      return v.ok && v.kind
+        ? { kind, ok: true, connectVia: `proxyStart:${v.kind}`,
+            detail: `${v.detail} Proxy only, not full-device — verify your IP moves (health check) before trusting it.` }
+        : { kind, ok: false, connectVia: null, detail: v.detail };
     }
     default: {
       const vh = validateVpnHoodAccessKey(t);
       if (vh.ok) return { kind: "proxy-uri", ok: true, connectVia: null, detail: vh.detail };
       return { kind, ok: false, connectVia: null,
-        detail: "Unrecognized. Import a WireGuard .conf, AmneziaWG .conf, OpenVPN .ovpn, or paste an ss:// / vless:// / hysteria2:// / tuic:// link or VpnHood access key you obtained yourself." };
+        detail: "Unrecognized. Import a WireGuard .conf, AmneziaWG .conf, OpenVPN .ovpn, or paste an ss:// / vless:// / vmess:// / trojan:// / hysteria2:// / tuic:// link or VpnHood access key you obtained yourself." };
     }
   }
 }
@@ -401,12 +405,12 @@ export function validateVpnHoodAccessKey(text: string): { ok: boolean; detail: s
 
 const S14 = {
   en: { title: "Free tunnels — pick a real path", note: FREE_TUNNEL_NOTE, importBtn: "Import & connect",
-    pasteBtn: "Validate key", official: "Official page", startTor: "Start Tor", stopTor: "Stop Tor",
+    pasteBtn: "Connect", official: "Official page", startTor: "Start Tor", stopTor: "Stop Tor",
     warpConnect: "Connect WARP", warpDisconnect: "Disconnect WARP", detect: "Detect installed",
     homeBtn: "Open home-server wizard", stepsBtn: "How it works", free: "Free", limits: "Limits",
     fallback: "Fallback order (best first)" },
   es: { title: "Túneles gratis — elige una ruta real", note: "Cada ruta es real y solo para uso propio; las redes gratis de terceros nunca son ubicaciones Wicked ni se venden. Conectado solo cuenta tras un handshake real y que tu IP se mueva en el mapa.",
-    importBtn: "Importar y conectar", pasteBtn: "Validar clave", official: "Página oficial",
+    importBtn: "Importar y conectar", pasteBtn: "Conectar", official: "Página oficial",
     startTor: "Iniciar Tor", stopTor: "Detener Tor", warpConnect: "Conectar WARP",
     warpDisconnect: "Desconectar WARP", detect: "Detectar instalado",
     homeBtn: "Abrir asistente de servidor casero", stepsBtn: "Cómo funciona", free: "Gratis",
