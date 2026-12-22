@@ -140,6 +140,35 @@ jobs:
           }
           Write-Host "Bundled official WireGuard $version wireguard.exe + wg.exe (hash+signature verified)."
 
+
+      - name: Bundle official Tor Expert Bundle (pinned + SHA-256)
+        shell: pwsh
+        run: |
+          # v0.4.0: official tor.exe, client only. Version + SHA-256 pinned
+          # from the Tor Project signed sums file; build fails on mismatch.
+          $version = "16.0.4"
+          $expectedSha256 = "a604c095282582fb7a466a47c945715f0ea148cbe8bbfe71a070970c702dbbd9"
+          $tar = Join-Path $env:RUNNER_TEMP "tor-expert-bundle-windows-x86_64-$version.tar.gz"
+          Invoke-WebRequest -Uri "https://dist.torproject.org/torbrowser/$version/tor-expert-bundle-windows-x86_64-$version.tar.gz" -OutFile $tar
+          $actual = (Get-FileHash -Algorithm SHA256 $tar).Hash.ToLowerInvariant()
+          if ($actual -ne $expectedSha256) { throw "Tor Expert Bundle SHA-256 mismatch: $actual" }
+          $extract = Join-Path $env:RUNNER_TEMP "tor-extract"
+          New-Item -ItemType Directory -Force $extract | Out-Null
+          tar -xzf $tar -C $extract
+          if ($LASTEXITCODE -ne 0) { throw "Tor bundle extract failed" }
+          $torExe = Get-ChildItem $extract -Recurse -Filter tor.exe | Select-Object -First 1
+          if (-not $torExe) { throw "tor.exe not found in Tor Expert Bundle" }
+          New-Item -ItemType Directory -Force "service-publish/tor" | Out-Null
+          Copy-Item $torExe.FullName "service-publish/tor/tor.exe" -Force
+          $transports = Join-Path $torExe.DirectoryName "pluggable_transports"
+          if (Test-Path $transports) {
+            Copy-Item $transports "service-publish/tor/pluggable_transports" -Recurse -Force
+          }
+          foreach ($dll in Get-ChildItem $torExe.DirectoryName -Filter *.dll) {
+            Copy-Item $dll.FullName "service-publish/tor/$($dll.Name)" -Force
+          }
+          Write-Host "Bundled official Tor Expert Bundle $version tor.exe (SHA-256 verified)."
+
       - name: Decode app icon
         run: node scripts/decode-icon.cjs
 
