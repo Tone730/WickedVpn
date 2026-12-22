@@ -1,7 +1,7 @@
 // Zero-dependency HTTP server. DATA_FILE=/path/data.json persists grants across restarts.
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
-import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification } from "./core.mjs";
+import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers } from "./core.mjs";
 let store = createStore();
 const dataFile = process.env.DATA_FILE;
 if (dataFile && existsSync(dataFile)) { try { store = deserializeStore(readFileSync(dataFile,"utf8")); console.log("loaded",dataFile); } catch(e){ console.error("DATA_FILE load failed, starting empty",e.message); } }
@@ -28,6 +28,7 @@ const server = createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (req.method === "GET" && url.pathname === "/health") return send(res,200,health(store));
   if (req.method === "GET" && url.pathname === "/directory") return send(res,200,directoryOf(store));
+  if (req.method === "GET" && url.pathname === "/access/public-key") return send(res,200,accessPublicKey(store,process.env));
   if (req.method === "GET" && url.pathname === "/plans") return send(res,200,{ok:true,payments:"not-open",plans:Object.values(PLANS),note:"Planned pricing — nobody is charged until checkout + real locations are live."});
   if (req.method === "GET" && url.pathname.startsWith("/admin/")) {
     if(!adminGate(req,res,false)) return;
@@ -36,20 +37,23 @@ const server = createServer((req, res) => {
     if (url.pathname === "/admin/servers") return send(res,200,adminServers(store));
     if (url.pathname === "/admin/usage") return send(res,200,usageStats(store));
     if (url.pathname === "/admin/settings") return send(res,200,adminSettings(store));
+    if (url.pathname === "/admin/peers") return send(res,200,adminPeers(store));
     if (url.pathname === "/admin/users") return send(res,200,adminListUsers(store,{status:url.searchParams.get("status")||undefined,plan:url.searchParams.get("plan")||undefined,q:url.searchParams.get("q")||undefined}));
     if (url.pathname === "/admin/users.csv") return send(res,200,usersCsv(store,{status:url.searchParams.get("status")||undefined,plan:url.searchParams.get("plan")||undefined,q:url.searchParams.get("q")||undefined}),"text/csv");
     if (url.pathname === "/admin/log") return send(res,200,adminLog(store));
     if (url.pathname === "/admin/log.csv") return send(res,200,logCsv(store),"text/csv");
     return send(res,404,{ok:false,error:"Not found."});
   }
-  const posts=["/account","/account/verify","/account/device","/account/device/remove","/account/referral","/admin/plan","/admin/action","/admin/bulk","/admin/server","/admin/usage","/admin/settings"];
+  const posts=["/account","/account/verify","/account/device","/account/device/remove","/account/referral","/account/access-token","/account/access/verify","/admin/plan","/admin/action","/admin/bulk","/admin/server","/admin/usage","/admin/settings","/admin/peers","/admin/peer-sync"];
   if (req.method === "POST" && posts.includes(url.pathname)) {
     let raw=""; req.on("data",c=>{raw+=c; if(raw.length>4096) req.destroy();});
     req.on("end",()=>{
       if (url.pathname === "/account"){ const r={ok:true,...createAccount(store)}; queueNotification(store,"account-created","pending"); save(); return send(res,201,r); }
       let body={}; try{body=JSON.parse(raw||"{}");}catch{}
       let result;
-      if (url.pathname === "/account/device") result=registerDevice(store,body.accountNumber,body.deviceId);
+      if (url.pathname === "/account/access-token") result=issueAccessToken(store,body.accountNumber,body.deviceId,{env:process.env});
+      else if (url.pathname === "/account/access/verify") result=verifyAccessToken(store,body.token,{env:process.env,deviceId:body.deviceId||null});
+      else if (url.pathname === "/account/device") result=registerDevice(store,body.accountNumber,body.deviceId);
       else if (url.pathname === "/account/device/remove") result=removeDevice(store,body.accountNumber,body.deviceId);
       else if (url.pathname === "/account/referral") result=body.code?applyReferral(store,body.accountNumber,body.code):(verifyAccount(store,body.accountNumber).ok?{ok:true,code:referralCode(body.accountNumber)}:verifyAccount(store,body.accountNumber));
       else if (url.pathname.startsWith("/admin/")) {
@@ -59,6 +63,8 @@ const server = createServer((req, res) => {
         else if (url.pathname === "/admin/server") result=adminServerAction(store,body.action,body.server||body);
         else if (url.pathname === "/admin/usage") result=recordUsage(store,body.userId||body.accountNumber,body.bytesIn,body.bytesOut,body.serverId);
         else if (url.pathname === "/admin/settings") result=setAdminSettings(store,body);
+        else if (url.pathname === "/admin/peers") result=registerServerPeer(store,body.userId||body.accountNumber,body.serverId,body.publicKey);
+        else if (url.pathname === "/admin/peer-sync") result=peerSyncPlan(store,body.serverId);
         else result=adminBulk(store,body.action,body.filter||{},body);
       }
       else result=verifyAccount(store,body.accountNumber);

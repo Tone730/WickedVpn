@@ -1,6 +1,6 @@
 import test from "node:test"; import assert from "node:assert";
 import { PRICING, checkoutLink, planLabel, validReferralCode, EMPTY_CHECKOUT } from "../../src/lib/sellable.ts";
-import { createStore, createAccount, registerDevice, removeDevice, referralCode, applyReferral, adminAuthorized, adminStats, adminSetPlan, PLANS } from "../../server/backend/core.mjs";
+import { createStore, createAccount, registerDevice, removeDevice, referralCode, applyReferral, adminAuthorized, adminStats, adminSetPlan, adminAction, PLANS } from "../../server/backend/core.mjs";
 test("pricing honest: paid not live, no checkout link by default",()=>{
   assert.equal(PRICING.find(p=>p.id==="pro").priceUsd,5);
   assert.equal(checkoutLink(EMPTY_CHECKOUT,"pro"),null);
@@ -10,6 +10,8 @@ test("pricing honest: paid not live, no checkout link by default",()=>{
 });
 test("device limits enforced per plan",()=>{
   const s=createStore(); const a=createAccount(s).accountNumber;
+  assert.equal(registerDevice(s,a,"device-aaa1").ok,false); // pending: no access until admin grants
+  adminAction(s,a,"grant-free");
   assert.ok(registerDevice(s,a,"device-aaa1").ok);
   assert.equal(registerDevice(s,a,"device-bbb2").ok,false); // free = 1
   assert.ok(adminSetPlan(s,a,"basic").ok);

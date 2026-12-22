@@ -3,7 +3,7 @@
 // credential (Mullvad-style); only its SHA-256 hash is stored server-side.
 // In-memory store for beta/free hosting — data resets on restart until a
 // real database is attached. Never log account numbers.
-import { createHash, randomInt, timingSafeEqual, createHmac } from "node:crypto";
+import { createHash, randomInt, timingSafeEqual, createHmac, generateKeyPairSync, createPrivateKey, createPublicKey, sign as cryptoSign, verify as cryptoVerify, randomBytes } from "node:crypto";
 
 export function hashAccount(number) {
   return createHash("sha256").update(String(number).replace(/\D/g, "")).digest("hex");
@@ -51,7 +51,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.2.8",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.2.9",
     accounts: store.accounts.size, directorySample: true,
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -79,12 +79,14 @@ export function registerDevice(store, number, deviceId){
   const v = verifyAccount(store, number); if(!v.ok) return v;
   if(!/^[A-Za-z0-9_-]{8,64}$/.test(String(deviceId??""))) return {ok:false,error:"Invalid device id."};
   const acct = store.accounts.get(hashAccount(number));
-  const acc = accessState(acct); if (acc === "denied" || acc === "suspended" || acc === "expired") return { ok:false, error:`Access ${acc}. Contact admin.`, access: acc };
+  const acc = accessState(acct); if (acc !== "active") return { ok:false, error:`Access ${acc}. Contact admin.`, access: acc };
+  const plan = PLANS[effectivePlan(acct)] ?? PLANS.none;
+  if (plan.id === "none") return { ok:false, error:"No active plan. Contact admin.", access: acc };
   acct.deviceIds ??= new Set();
-  if(!acct.deviceIds.has(deviceId) && acct.deviceIds.size >= planOf(acct).devices)
-    return {ok:false,error:`Device limit reached (${planOf(acct).devices} on ${planOf(acct).id}). Remove a device or upgrade.`,limit:planOf(acct).devices};
+  if(!acct.deviceIds.has(deviceId) && acct.deviceIds.size >= plan.devices)
+    return {ok:false,error:`Device limit reached (${plan.devices} on ${plan.id}). Remove a device or upgrade.`,limit:plan.devices};
   acct.deviceIds.add(deviceId); acct.devices = acct.deviceIds.size;
-  return {ok:true,devices:acct.devices,limit:planOf(acct).devices,plan:planOf(acct).id};
+  return {ok:true,devices:acct.devices,limit:plan.devices,plan:plan.id};
 }
 export function removeDevice(store, number, deviceId){
   const v = verifyAccount(store, number); if(!v.ok) return v;
@@ -121,7 +123,7 @@ export function adminStats(store){
 export function adminSetPlan(store, number, plan){
   if(!PLANS[plan] || plan==="none") return {ok:false,error:"Unknown plan."};
   const v=verifyAccount(store,number); if(!v.ok) return v;
-  store.accounts.get(hashAccount(number)).plan=plan;
+  const a=store.accounts.get(hashAccount(number)); a.plan=plan; a.status="active"; a.accessEpoch=(a.accessEpoch??0)+1;
   return {ok:true,plan,note:"Manual grant (admin). Real billing via Stripe/PayPal webhooks when payments open."};
 }
 
@@ -155,7 +157,8 @@ export function adminListUsers(store, { status, plan, q } = {}, now = Date.now()
     plan: effectivePlan(a,now), basePlan: a.plan, trialPlan: a.trialPlan ?? null,
     trialEndsAt: a.trialEndsAt ?? null, planExpiresAt: a.planExpiresAt ?? null,
     devices: a.deviceIds?.size ?? a.devices ?? 0, deviceLimit: (PLANS[effectivePlan(a,now)] ?? PLANS.none).devices,
-    createdAt: a.createdAt, lastSeenAt: a.lastSeenAt ?? null, note: a.note ?? "", referredBy: a.referredBy ?? null }));
+    createdAt: a.createdAt, lastSeenAt: a.lastSeenAt ?? null, note: a.note ?? "", referredBy: a.referredBy ?? null,
+    accessEpoch: a.accessEpoch ?? 0, peers: (store.peers ?? []).filter(p => p.userId === userIdOf(h)).length }));
   if(status) users = users.filter(u => u.status === status || u.access === status);
   if(plan) users = users.filter(u => u.plan === plan);
   if(q) users = users.filter(u => u.id.includes(String(q).toLowerCase()) || u.note.toLowerCase().includes(String(q).toLowerCase()));
@@ -190,9 +193,12 @@ export function adminAction(store, ref, action, opts = {}, now = Date.now()){
     case "revoke": acct.plan = "none"; acct.planExpiresAt = null; acct.trialPlan = null; acct.trialEndsAt = null; acct.status = "denied"; break;
     case "set-note": acct.note = String(opts.note ?? "").slice(0,200); break;
     case "remove-devices": acct.deviceIds?.clear(); acct.devices = 0; break;
-    case "delete": store.accounts.delete(hash); logAdmin(store, action, id); return { ok:true, action, userId:id, deleted:true };
+    case "delete": removePeersForUser(store, id, "deleted"); store.accounts.delete(hash); logAdmin(store, action, id); return { ok:true, action, userId:id, deleted:true };
     default: return { ok:false, error:`Unknown action: ${action}` };
   }
+  if (["approve","deny","suspend","reactivate","grant-free","set-plan","start-trial","end-trial","extend","revoke","remove-devices"].includes(action))
+    acct.accessEpoch = (acct.accessEpoch ?? 0) + 1; // old access tokens die instantly
+  if (["deny","suspend","revoke"].includes(action)) removePeersForUser(store, id, action);
   logAdmin(store, action, id, opts.plan || (days ? `${days}d` : ""));
   const u = adminListUsers(store, {}, now).users.find(x => x.id === id);
   return { ok:true, action, user: u };
@@ -211,14 +217,14 @@ export function serializeStore(store){
   return JSON.stringify({ created: store.created||0, referrals: store.referrals||0,
     accounts:[...store.accounts.entries()].map(([h,a])=>[h,{...a,deviceIds:[...(a.deviceIds??[])]}]),
     adminLog: store.adminLog??[], servers: store.servers??[], usage: store.usage??[],
-    settings: store.settings??{}, outbox: store.outbox??[] });
+    settings: store.settings??{}, outbox: store.outbox??[], peers: store.peers??[], peerRemovals: store.peerRemovals??[] });
 }
 export function deserializeStore(json){
   const d = typeof json==="string" ? JSON.parse(json) : json;
   const store = createStore(); store.created=d.created||0; store.referrals=d.referrals||0;
   for(const [h,a] of d.accounts??[]) store.accounts.set(h,{...a,deviceIds:new Set(a.deviceIds??[])});
   store.adminLog=d.adminLog??[]; store.servers=d.servers??[]; store.usage=d.usage??[];
-  store.settings=d.settings??{}; store.outbox=d.outbox??[]; store.persistent=true; return store;
+  store.settings=d.settings??{}; store.outbox=d.outbox??[]; store.peers=d.peers??[]; store.peerRemovals=d.peerRemovals??[]; store.persistent=true; return store;
 }
 // Revenue: MRR estimate from active paid plans (manual grants count, labeled estimate; no payments yet)
 export function revenueStats(store, now=Date.now()){
@@ -320,4 +326,111 @@ export function queueNotification(store, kind, detail){
   if(!store.settings?.emailNotifications) return {ok:true,queued:false,reason:"off"};
   store.outbox??=[]; store.outbox.push({at:Date.now(),kind,detail:String(detail??"").slice(0,200),sent:false});
   return {ok:true,queued:true};
+}
+
+// --- v0.2.9 access enforcement: Ed25519 signed tokens + server peer sync ---
+// Real enforcement is server-side: deny/revoke bumps accessEpoch (old tokens
+// die), removes the user's WireGuard peers (tunnel dies), and blocks device
+// registration. Client checks are a UX gate; a tampered client still cannot
+// tunnel once its peer is removed from the server.
+const b64u = b => Buffer.from(b).toString("base64url");
+export function accessKeys(store, env = {}){
+  if (store._accessKeys) return store._accessKeys;
+  let privateKey, publicKey;
+  if (env.ACCESS_PRIVATE_KEY_B64) {
+    privateKey = createPrivateKey({ key: Buffer.from(env.ACCESS_PRIVATE_KEY_B64, "base64"), format: "der", type: "pkcs8" });
+    publicKey = createPublicKey(privateKey);
+  } else { ({ privateKey, publicKey } = generateKeyPairSync("ed25519")); }
+  store._accessKeys = { privateKey, publicKey,
+    publicKeyB64: publicKey.export({ format: "der", type: "spki" }).toString("base64"),
+    ephemeral: !env.ACCESS_PRIVATE_KEY_B64 };
+  return store._accessKeys;
+}
+export function accessPublicKey(store, env = {}){
+  const k = accessKeys(store, env);
+  return { ok:true, alg:"Ed25519", publicKeyB64:k.publicKeyB64,
+    note: k.ephemeral ? "Ephemeral key — set ACCESS_PRIVATE_KEY_B64 on the backend or tokens die on restart." : "Persistent signing key configured." };
+}
+export const ACCESS_TTL_MS = 15 * 60 * 1000, CLOCK_SKEW_MS = 60 * 1000;
+export function issueAccessToken(store, number, deviceId, { env = {}, now = Date.now(), ttlMs = ACCESS_TTL_MS } = {}){
+  const v = verifyAccount(store, number); if (!v.ok) return v;
+  const acct = store.accounts.get(hashAccount(number));
+  const acc = accessState(acct, now);
+  if (acc !== "active") return { ok:false, error:`Access ${acc}. Contact admin.`, access:acc };
+  const plan = effectivePlan(acct, now);
+  if (plan === "none") return { ok:false, error:"No active plan. Contact admin.", access:acc };
+  const reg = registerDevice(store, number, deviceId); if (!reg.ok) return reg;
+  const payload = { v:1, sub:userIdOf(hashAccount(number)), plan, deviceId,
+    epoch: acct.accessEpoch ?? 0, iat: now, exp: now + Math.min(ttlMs, 24*3600*1000),
+    jti: randomBytes(8).toString("hex") };
+  const body = b64u(JSON.stringify(payload));
+  const sig = cryptoSign(null, Buffer.from("wicked-access-v1." + body), accessKeys(store, env).privateKey);
+  return { ok:true, token:`v1.${body}.${b64u(sig)}`, plan, access:acc, expiresAt:payload.exp,
+    publicKeyB64: accessKeys(store, env).publicKeyB64 };
+}
+export function verifyAccessToken(store, token, { env = {}, now = Date.now(), deviceId = null } = {}){
+  const fail = error => ({ ok:false, error });
+  const parts = String(token ?? "").split(".");
+  if (parts.length !== 3 || parts[0] !== "v1") return fail("Malformed access token.");
+  let payload; try { payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")); }
+  catch { return fail("Malformed access token."); }
+  let sigOk = false;
+  try { sigOk = cryptoVerify(null, Buffer.from("wicked-access-v1." + parts[1]),
+    accessKeys(store, env).publicKey, Buffer.from(parts[2], "base64url")); } catch {}
+  if (!sigOk) return fail("Invalid token signature.");
+  if (typeof payload.exp !== "number" || typeof payload.iat !== "number") return fail("Malformed access token.");
+  if (payload.iat > now + CLOCK_SKEW_MS) return fail("Token issued in the future (clock skew).");
+  if (payload.exp < now - CLOCK_SKEW_MS) return fail("Access token expired — sign in again.");
+  if (deviceId && payload.deviceId !== deviceId) return fail("Token is bound to another device.");
+  const [, acct] = findAcct(store, payload.sub);
+  if (!acct) return fail("Account no longer exists.");
+  if ((acct.accessEpoch ?? 0) !== payload.epoch) return fail("Access changed by admin — sign in again.");
+  const acc = accessState(acct, now);
+  if (acc !== "active") return { ok:false, error:`Access ${acc}.`, access:acc };
+  const plan = effectivePlan(acct, now);
+  if (plan === "none" || plan !== payload.plan) return fail("Plan changed — sign in again.");
+  if (!(acct.deviceIds ?? new Set()).has(payload.deviceId)) return fail("Device was removed by admin.");
+  return { ok:true, userId:payload.sub, plan, access:acc, deviceId:payload.deviceId, expiresAt:payload.exp };
+}
+// Server peer registry: the tunnel-side enforcement list.
+const WG_PUB = /^[A-Za-z0-9+/]{43}=$/;
+export function registerServerPeer(store, ref, serverId, publicKey, now = Date.now()){
+  const [hash, acct] = findAcct(store, ref);
+  if (!acct) return { ok:false, error:"User not found." };
+  const acc = accessState(acct, now);
+  if (acc !== "active" || effectivePlan(acct, now) === "none")
+    return { ok:false, error:`Cannot add peer: access ${acc}, plan ${effectivePlan(acct, now)}.`, access:acc };
+  if (!WG_PUB.test(String(publicKey ?? ""))) return { ok:false, error:"Invalid WireGuard public key." };
+  store.peers ??= [];
+  const sid = String(serverId || "default").slice(0, 40), uid = userIdOf(hash);
+  if (store.peers.some(p => p.serverId === sid && p.publicKey === publicKey))
+    return { ok:true, duplicate:true, userId:uid, serverId:sid };
+  store.peers.push({ userId:uid, serverId:sid, publicKey, addedAt:now });
+  return { ok:true, userId:uid, serverId:sid };
+}
+export function removePeersForUser(store, userId, reason = "revoked"){
+  store.peers ??= []; store.peerRemovals ??= [];
+  const mine = store.peers.filter(p => p.userId === userId);
+  store.peers = store.peers.filter(p => p.userId !== userId);
+  for (const p of mine) store.peerRemovals.push({ ...p, removedAt:Date.now(), reason,
+    command:`wg set wg0 peer ${p.publicKey} remove` });
+  return mine.length;
+}
+// Server script polls this: keep = peers allowed to stay, remove = run these.
+export function peerSyncPlan(store, serverId, now = Date.now()){
+  const sid = String(serverId || "default");
+  const keep = [], remove = [];
+  for (const p of [...(store.peers ?? [])].filter(p => p.serverId === sid)) {
+    const [, acct] = findAcct(store, p.userId);
+    if (acct && accessState(acct, now) === "active" && effectivePlan(acct, now) !== "none") keep.push(p.publicKey);
+    else { removePeersForUser(store, p.userId, "sync-access-lost"); }
+  }
+  for (const r of (store.peerRemovals ?? []).filter(r => r.serverId === sid))
+    remove.push({ publicKey:r.publicKey, command:r.command, reason:r.reason });
+  store.peerRemovals = (store.peerRemovals ?? []).filter(r => r.serverId !== sid);
+  return { ok:true, serverId:sid, keep, remove,
+    note:"Apply remove commands on the server (wg set wg0 peer <key> remove), then save config. Denied users lose the tunnel even with a tampered client." };
+}
+export function adminPeers(store){
+  return { ok:true, peers: store.peers ?? [], pendingRemovals: store.peerRemovals ?? [] };
 }
