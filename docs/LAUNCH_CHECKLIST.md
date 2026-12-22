@@ -1,41 +1,48 @@
-# Wicked VPN — Launch Checklist (complete)
+# Wicked VPN — Launch Checklist (audited v0.4.3)
 
 Goal: free first, prove it beats John's $5/mo Mullvad, then sell and
 reinvest sales into servers (and, if it takes off, upgrading the Muse
 plan from project revenue — John's stated plan).
+Full-use steps: docs/FULL_USE_GUIDE.md + in-app Settings → Full-use setup.
 
-## ✅ Done in repo
-- [x] Windows EXE build (NSIS + portable) via GitHub Actions
-- [x] Black-screen fix, crash screen, EN/ES, themes, accessibility
-- [x] Own/home WireGuard tunnel, handshake-verified, no fake connect
-- [x] Home-server generator: QR, multi-peer, revoke/rotate, DDNS
-- [x] Leak/DNS/speed tools, benchmark vs paid VPN checklist
-- [x] Backend: anonymous accounts, plans, device limits, referrals, admin
-- [x] Landing page + pricing (site/), checkout placeholders (site/config.js)
-- [x] Legal drafts: Terms, Privacy, Refund, Abuse, License note
-- [x] Server pack + one-click deploy + docker-compose (backend)
+## ✅ Done in repo (through v0.4.3)
+- [x] Windows EXE (NSIS + portable), logo everywhere, EN/ES, crash screen
+- [x] Bundled WireGuard + Tor + Shadowsocks/Xray/Hysteria engines (pinned)
+- [x] Real tunnel: assigned-server one-click, handshake-verified, leak audit,
+      port forwarding (NAT sync), map with before/after IP pins
+- [x] Home-server generator (QR/multi-peer/DDNS), free-routes importers
+      (Proton/Windscribe/hide.me configs), backup fallback chain
+- [x] Backend: anonymous numbered accounts (personal fields rejected),
+      plans/trials/invites/groups, device limits, signed access tokens,
+      deny kills token+peer+port-forward, security alerts/lockouts/honeypots
+- [x] Full admin panel: users approve/deny/free/plans/trials, servers,
+      revenue, CSV, 2FA, roles, backup/restore, support tickets
+- [x] Payments webhooks (Stripe/PayPal verified) — OFF until env+links set
+- [x] No-data pack: retention pruning, transparency, warrant canary,
+      law-enforcement policy, legal drafts (lawyer-review labeled)
+- [x] Deploy pack: one-click (systemd+cron+backup), docker-compose with
+      persistent volume, Render blueprint, Caddy HTTPS example, env example
+- [x] Full-use setup wizard with real checks + friendly error states
 
-## 🔴 Blockers before charging anyone
-- [ ] Install v0.2.6 EXE on John's PC, UI renders, home tunnel connects
+## 🔴 Blockers before charging anyone (John/real-world, not code)
+- [ ] Install current EXE on John's PC, UI renders, tunnel connects, IP pin moves
+- [ ] Backend deployed with ADMIN_TOKEN + DATA_FILE + ACCESS_PRIVATE_KEY_B64
+- [ ] First real server added in Admin (home port-forward or ~$5/mo VPS)
 - [ ] Kill switch proven on Windows (WFP) — currently gated OFF
-- [ ] First real server (home PC port-forward, or ~$5/mo VPS w/ anti-DDoS)
-- [ ] Benchmark passes vs Mullvad (speed/leak/reconnect) — keep Mullvad until then
-- [ ] Backend on real hosting + database (in-memory resets today)
-- [ ] Stripe/PayPal accounts, real checkout links in site/config.js, webhook → plan grant
-- [ ] Lawyer review of legal drafts; choose license
+- [ ] Benchmark passes vs Mullvad — keep Mullvad until then
+- [ ] Stripe/PayPal accounts + checkout links + webhook secrets
+- [ ] Lawyer review of legal drafts; operator identity/governing law filled
 - [ ] Code-signing certificate (SmartScreen warning until then)
-- [ ] Domain + TLS for landing/backend; support email/channel
-- [ ] Abuse handling process tested (report → suspend)
+- [ ] Domain + TLS for backend/landing; support channel
+- [ ] Abuse process tested live (report → suspend → peer removed)
 
 ## 🟡 Growth, funded by first sales
-- [ ] More city servers (each = one VPS), multi-hop pairs
-- [ ] Residential node program (consenting operators, caps, payouts)
-- [ ] Android/iOS apps, browser extension
-- [ ] Independent security audit, transparency report
-- [ ] Referral rewards switched on (recorded already, none promised)
+- [ ] More city servers, multi-hop pairs, residential node program
+- [ ] Android/iOS apps, browser extension, independent audit
+- [ ] Referral rewards on, anonymous payments (cash/Monero/vouchers)
 - [ ] Upgrade Muse plan from project revenue if it takes off
 
 ## Rules that never change
 - No fake locations, speeds, users, or sales claims.
 - Automation toggles OFF by default. No logging browsing/traffic.
-- Free tier stays real (home-server mode), not a crippled demo.
+- Third-party free routes = own use only, never sellable.
