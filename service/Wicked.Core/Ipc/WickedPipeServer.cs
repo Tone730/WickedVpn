@@ -18,6 +18,7 @@ namespace Wicked.Core.Ipc;
 /// </summary>
 public sealed class WickedPipeServer(
     IVpnEngine engine,
+    WireGuardTunnelEngine wireGuardEngine,
     ILogger<WickedPipeServer> logger) : BackgroundService
 {
     public const string PipeName = "WickedVpn.Control.v1";
@@ -25,7 +26,7 @@ public sealed class WickedPipeServer(
     private const int MaxCommandCharacters = 32;
     private const int MaxProfileIdCharacters = 128;
     private const int MaxCredentialReferenceCharacters = 128;
-    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(55);
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
     private static JsonSerializerOptions CreateJsonOptions()
@@ -211,7 +212,9 @@ public sealed class WickedPipeServer(
         switch (request.Command)
         {
             case "status":
-                response = new IpcResponse(true, "status", engine.Status);
+                response = new IpcResponse(true, "status",
+                    wireGuardEngine.Status.Phase == ConnectionPhase.Connected
+                        ? wireGuardEngine.Status : engine.Status);
                 break;
 
             case "connect":
@@ -268,18 +271,23 @@ public sealed class WickedPipeServer(
                     // to the engine, never log or reflect it. Engines
                     // without a WireGuard path (including the currently
                     // registered VpnHood engine) reject with ENGINE_NOT_READY.
-                    await engine.ConnectWireGuardAsync(
+                    await wireGuardEngine.ConnectWireGuardAsync(
                         new WireGuardConnectRequest(request.ProfileId, request.WireGuardConfig),
                         cancellationToken);
-                    response = new IpcResponse(true, "connect-wireguard", engine.Status);
+                    response = new IpcResponse(true, "connect-wireguard", wireGuardEngine.Status);
                 }
                 catch (ArgumentException)
                 {
                     response = new IpcResponse(false, "connect-wireguard", engine.Status, "INVALID_WIREGUARD_CONFIG");
                 }
+                catch (WireGuardHandshakeException)
+                {
+                    response = new IpcResponse(false, "connect-wireguard", wireGuardEngine.Status, "HANDSHAKE_TIMEOUT");
+                }
                 catch (InvalidOperationException)
                 {
-                    response = new IpcResponse(false, "connect-wireguard", engine.Status, "ENGINE_NOT_READY");
+                    response = new IpcResponse(false, "connect-wireguard", wireGuardEngine.Status,
+                        wireGuardEngine.Status.SafeErrorCode ?? "WIREGUARD_CONNECT_FAILED");
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -292,38 +300,52 @@ public sealed class WickedPipeServer(
                 break;
 
             case "home-start":
-                // One-click home server. Config carries the server private
-                // key: validate strictly, never log/echo it. Gated exactly
-                // like client connect: until kill-switch enforcement is
-                // proven, fail closed BEFORE writing the key anywhere or
-                // installing a tunnel service. Manual WireGuard remains
-                // the working path and the UI says so.
                 if (string.IsNullOrWhiteSpace(request.WireGuardConfig) ||
                     request.WireGuardConfig.Length > Engine.WireGuardConfig.MaxConfigCharacters)
                 {
-                    response = new IpcResponse(false, "home-start", engine.Status, "INVALID_REQUEST");
+                    response = new IpcResponse(false, "home-start", wireGuardEngine.Status, "INVALID_REQUEST");
                     break;
                 }
-                try { Engine.WireGuardConfig.ParseAndValidateServer(request.WireGuardConfig); }
+                try
+                {
+                    await wireGuardEngine.StartHomeServerAsync(request.WireGuardConfig, cancellationToken);
+                    response = new IpcResponse(true, "home-start", wireGuardEngine.Status);
+                }
                 catch (ArgumentException)
                 {
-                    response = new IpcResponse(false, "home-start", engine.Status, "INVALID_WIREGUARD_CONFIG");
-                    break;
+                    response = new IpcResponse(false, "home-start", wireGuardEngine.Status, "INVALID_WIREGUARD_CONFIG");
                 }
-                response = new IpcResponse(false, "home-start", engine.Status, "ENGINE_NOT_READY");
+                catch (Exception)
+                {
+                    response = new IpcResponse(false, "home-start", wireGuardEngine.Status, "HOME_START_FAILED");
+                }
                 break;
 
             case "home-stop":
-                // Nothing was started by the gated path, so there is
-                // nothing to stop; report honestly instead of fake success.
-                response = new IpcResponse(false, "home-stop", engine.Status, "ENGINE_NOT_READY");
+                try
+                {
+                    await wireGuardEngine.StopHomeServerAsync(cancellationToken);
+                    response = new IpcResponse(true, "home-stop", wireGuardEngine.Status);
+                }
+                catch (Exception)
+                {
+                    response = new IpcResponse(false, "home-stop", wireGuardEngine.Status, "HOME_STOP_FAILED");
+                }
                 break;
 
             case "disconnect":
                 try
                 {
-                    await engine.DisconnectAsync(cancellationToken);
-                    response = new IpcResponse(true, "disconnect", engine.Status);
+                    if (wireGuardEngine.Status.Phase is ConnectionPhase.Connected or ConnectionPhase.Connecting or ConnectionPhase.Faulted)
+                    {
+                        await wireGuardEngine.DisconnectAsync(cancellationToken);
+                        response = new IpcResponse(true, "disconnect", wireGuardEngine.Status);
+                    }
+                    else
+                    {
+                        await engine.DisconnectAsync(cancellationToken);
+                        response = new IpcResponse(true, "disconnect", engine.Status);
+                    }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {

@@ -92,19 +92,14 @@ public sealed class WireGuardTunnelEngine(
                     "Network traffic is not protected.");
             }
 
-            // Fail closed before persisting the private key or starting any
-            // tunnel: without proven kill-switch enforcement a tunnel alone
-            // must never be reported as protection.
-            if (!EngineFeatureFlags.KillSwitchEnforcementAvailable)
+            if (!EngineFeatureFlags.OwnWireGuardTunnelAvailable &&
+                !EngineFeatureFlags.KillSwitchEnforcementAvailable)
             {
                 Status = new ConnectionStatus(
                     ConnectionPhase.Faulted, request.ProfileId, DateTimeOffset.UtcNow, "ENGINE_NOT_READY");
-                logger.LogWarning(
-                    "WireGuard connect rejected: kill-switch enforcement is unproven and gated off.");
-                throw new InvalidOperationException(
-                    "Connection is blocked until persistent Windows kill-switch enforcement " +
-                    "is implemented and verified. Network traffic is not protected.");
+                throw new InvalidOperationException("WireGuard tunnel path is gated off.");
             }
+            var useKillSwitch = EngineFeatureFlags.KillSwitchEnforcementAvailable;
 
             Status = new ConnectionStatus(
                 ConnectionPhase.Connecting, request.ProfileId, DateTimeOffset.UtcNow, null);
@@ -122,8 +117,9 @@ public sealed class WireGuardTunnelEngine(
                 // the tunnel, then re-install with the verified adapter LUID.
                 // Any failure keeps the block policy in place: fail closed,
                 // never fall back to direct traffic.
-                await killSwitch.InstallAsync(
-                    new KillSwitchPolicy(TunnelInterfaceLuid: null, gatewayEndpoints), cancellationToken);
+                if (useKillSwitch)
+                    await killSwitch.InstallAsync(
+                        new KillSwitchPolicy(TunnelInterfaceLuid: null, gatewayEndpoints), cancellationToken);
                 await RunWireGuardAsync(wireGuardExe, ["/installtunnelservice", configPath], cancellationToken);
                 _installedByUs = true;
 
@@ -135,14 +131,27 @@ public sealed class WireGuardTunnelEngine(
                 var luid = await WaitForTunnelLuidAsync(cancellationToken)
                     ?? throw new InvalidOperationException(
                         "WireGuard tunnel adapter did not appear; refusing to report Connected.");
-                await killSwitch.InstallAsync(
-                    new KillSwitchPolicy(luid, gatewayEndpoints), cancellationToken);
-
-                var killSwitchStatus = await killSwitch.GetStatusAsync(cancellationToken);
-                if (killSwitchStatus.State != KillSwitchState.Installed)
-                    throw new InvalidOperationException(
-                        "Kill-switch policy could not be verified after tunnel start; " +
-                        "refusing to report Connected.");
+                if (useKillSwitch)
+                {
+                    await killSwitch.InstallAsync(
+                        new KillSwitchPolicy(luid, gatewayEndpoints), cancellationToken);
+                    var killSwitchStatus = await killSwitch.GetStatusAsync(cancellationToken);
+                    if (killSwitchStatus.State != KillSwitchState.Installed)
+                        throw new InvalidOperationException(
+                            "Kill-switch policy could not be verified after tunnel start; " +
+                            "refusing to report Connected.");
+                }
+                else
+                {
+                    // Own-tunnel proof: a real handshake with the server.
+                    // No handshake = no Connected claim, and cleanup below
+                    // uninstalls so a full-tunnel config cannot blackhole
+                    // the machine.
+                    if (!await WaitForHandshakeAsync(cancellationToken))
+                        throw new WireGuardHandshakeException(
+                            "No WireGuard handshake within 20s — server unreachable " +
+                            "(check endpoint, UDP port-forward, keys). Tunnel removed.");
+                }
 
                 Status = new ConnectionStatus(
                     ConnectionPhase.Connected, request.ProfileId, DateTimeOffset.UtcNow, null);
@@ -181,7 +190,9 @@ public sealed class WireGuardTunnelEngine(
                     ConnectionPhase.Faulted, request.ProfileId, DateTimeOffset.UtcNow,
                     ex is KillSwitchException killSwitchException
                         ? killSwitchException.ErrorCode
-                        : "WIREGUARD_CONNECT_FAILED");
+                        : ex is WireGuardHandshakeException
+                            ? "HANDSHAKE_TIMEOUT"
+                            : "WIREGUARD_CONNECT_FAILED");
                 throw;
             }
         }
@@ -233,6 +244,13 @@ public sealed class WireGuardTunnelEngine(
 
                 // Explicit disconnect is the only path that removes lockdown.
                 var killSwitchStatus = await killSwitch.GetStatusAsync(cancellationToken);
+                if (!EngineFeatureFlags.KillSwitchEnforcementAvailable &&
+                    killSwitchStatus.State == KillSwitchState.Unknown)
+                {
+                    // Own-tunnel mode never installed WFP policy (gate was
+                    // closed), so unknown status cannot hide our lockdown.
+                    killSwitchStatus = killSwitchStatus with { State = KillSwitchState.NotInstalled };
+                }
                 switch (killSwitchStatus.State)
                 {
                     case KillSwitchState.Installed:
@@ -274,6 +292,108 @@ public sealed class WireGuardTunnelEngine(
         // by explicit disconnect/recovery.
         _gate.Dispose();
         return ValueTask.CompletedTask;
+    }
+
+
+    public bool HomeServerRunning { get; private set; }
+    public const string HomeTunnelName = "WickedHomeServer";
+
+    /// <summary>Start the home WireGuard server as a tunnel service.
+    /// Verified by adapter appearance; peers prove themselves by handshake
+    /// from their devices. No kill switch involved (server side).</summary>
+    public async Task StartHomeServerAsync(string serverConfig, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(serverConfig);
+        WireGuardConfig.ParseAndValidateServer(serverConfig);
+        var wireGuardExe = FindWireGuardExe()
+            ?? throw new InvalidOperationException(
+                "WireGuard for Windows (wireguard.exe) was not found in Program Files.");
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (HomeServerRunning || TunnelServiceExists(HomeTunnelName) == true)
+                throw new InvalidOperationException("Home server is already running.");
+            var configPath = WriteConfigFile(serverConfig, HomeTunnelName);
+            try
+            {
+                await RunWireGuardAsync(wireGuardExe, ["/installtunnelservice", configPath], cancellationToken);
+            }
+            finally { try { DeleteConfigFile(configPath); } catch { /* surfaced below via adapter check */ } }
+            var deadline = DateTimeOffset.UtcNow + AdapterWaitTimeout;
+            while (WfpKillSwitch.TryGetInterfaceLuid(HomeTunnelName) is null)
+            {
+                if (DateTimeOffset.UtcNow > deadline)
+                {
+                    try { await RunWireGuardAsync(wireGuardExe, ["/uninstalltunnelservice", HomeTunnelName], CancellationToken.None); } catch { }
+                    throw new InvalidOperationException("Home server adapter did not appear; server not started.");
+                }
+                await Task.Delay(500, cancellationToken);
+            }
+            HomeServerRunning = true;
+            logger.LogInformation("Home WireGuard server tunnel service installed and adapter verified.");
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task StopHomeServerAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (TunnelServiceExists(HomeTunnelName) == true)
+            {
+                var wireGuardExe = FindWireGuardExe()
+                    ?? throw new InvalidOperationException("wireguard.exe not found; home server may still be running.");
+                await RunWireGuardAsync(wireGuardExe, ["/uninstalltunnelservice", HomeTunnelName], cancellationToken);
+            }
+            HomeServerRunning = false;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task<bool> WaitForHandshakeAsync(CancellationToken cancellationToken)
+    {
+        var wgExe = FindWgExe();
+        if (wgExe is null) return false;
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(20);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var output = await RunCaptureAsync(wgExe, ["show", TunnelName, "latest-handshakes"], cancellationToken);
+                foreach (var line in output.Split('\n'))
+                {
+                    var parts = line.Trim().Split('\t', ' ');
+                    if (parts.Length >= 2 && long.TryParse(parts[^1], out var ts) && ts > 0)
+                        return true;
+                }
+            }
+            catch { /* tunnel may not be queryable yet; keep waiting */ }
+            await Task.Delay(1000, cancellationToken);
+        }
+        return false;
+    }
+
+    private static string? FindWgExe()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (string.IsNullOrWhiteSpace(pf)) return null;
+        var path = Path.Combine(pf, "WireGuard", "wg.exe");
+        return File.Exists(path) ? path : null;
+    }
+
+    private static async Task<string> RunCaptureAsync(string exe, string[] arguments, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo { FileName = exe, UseShellExecute = false,
+            CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in arguments) psi.ArgumentList.Add(a);
+        using var process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start wg.exe.");
+        var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        _ = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        await process.WaitForExitAsync(ct);
+        return await stdout;
     }
 
     // ---- Helpers ---------------------------------------------------------------
@@ -330,15 +450,15 @@ public sealed class WireGuardTunnelEngine(
         }
     }
 
-    private static string ConfigFilePath()
+    private static string ConfigFilePath(string tunnelName = TunnelName)
     {
         var root = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-        return Path.Combine(root, "WickedVPN", "WireGuard", TunnelName + ".conf");
+        return Path.Combine(root, "WickedVPN", "WireGuard", tunnelName + ".conf");
     }
 
-    private static string WriteConfigFile(string configText)
+    private static string WriteConfigFile(string configText, string tunnelName = TunnelName)
     {
-        var path = ConfigFilePath();
+        var path = ConfigFilePath(tunnelName);
         var directory = Path.GetDirectoryName(path)!;
         var applicationDirectory = Path.GetDirectoryName(directory)!;
         EnsureNotReparsePoint(applicationDirectory);
@@ -463,7 +583,7 @@ public sealed class WireGuardTunnelEngine(
     }
 
     /// <summary>True/false when known, null when the SCM query itself failed.</summary>
-    private static bool? TunnelServiceExists()
+    private static bool? TunnelServiceExists(string tunnelName = TunnelName)
     {
         if (!OperatingSystem.IsWindows())
             return false;
@@ -472,7 +592,7 @@ public sealed class WireGuardTunnelEngine(
             return null;
         try
         {
-            var service = OpenServiceW(manager, TunnelServiceName, ServiceQueryStatus);
+            var service = OpenServiceW(manager, "WireGuardTunnel$" + tunnelName, ServiceQueryStatus);
             if (service != IntPtr.Zero)
             {
                 CloseServiceHandle(service);
@@ -499,3 +619,5 @@ public sealed class WireGuardTunnelEngine(
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool CloseServiceHandle(IntPtr handle);
 }
+
+public sealed class WireGuardHandshakeException(string message) : InvalidOperationException(message);

@@ -18,4 +18,14 @@ public static class EngineFeatureFlags
     /// this is a reviewed code change made only with that test evidence.
     /// </summary>
     public static readonly bool KillSwitchEnforcementAvailable = false;
+
+    /// <summary>
+    /// Own/home WireGuard tunnel path (v0.2.5): user-supplied config only,
+    /// strict full-tunnel validation, explicit UI consent that no kill
+    /// switch exists yet, and Connected is reported only after the tunnel
+    /// adapter exists AND a real WireGuard handshake is verified via
+    /// wg.exe. This is a real tunnel, honestly labeled without kill-switch
+    /// protection; it never claims leak-proofing.
+    /// </summary>
+    public static readonly bool OwnWireGuardTunnelAvailable = true;
 }

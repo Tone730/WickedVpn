@@ -92,6 +92,12 @@ ipcMain.handle("wicked:connect", async (event, profileId) => {
     accessKeyReference: "vault:VpnHoodAccessKey"
   }, 45000); // service request budget is 30s; outlast it so its real error wins
 });
+ipcMain.handle("wicked:connect-wireguard", async (event, config) => {
+  assertTrustedFrame(event);
+  if (typeof config !== "string" || config.length === 0 || config.length > 8192)
+    return { success: false, command: "connect-wireguard", errorCode: "INVALID_REQUEST" };
+  return requestService({ command: "connect-wireguard", profileId: "own-tunnel", wireGuardConfig: config }, 60000);
+});
 ipcMain.handle("wicked:home-start", async (event, serverConf) => {
   assertTrustedFrame(event);
   if (typeof serverConf !== "string" || serverConf.length === 0 || serverConf.length > 8192)

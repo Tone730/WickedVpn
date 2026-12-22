@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   notify: (title, body) => ipcRenderer.invoke("wicked:notify", String(title ?? ""), String(body ?? "")),
   // One-click home server: config text (contains private key) goes only to
   // the local service over the ACL'd pipe; service validates + gates it.
+  connectWireGuard: (config) => ipcRenderer.invoke("wicked:connect-wireguard", String(config ?? "")),
   homeStart: (serverConf) => ipcRenderer.invoke("wicked:home-start", String(serverConf ?? "")),
   homeStop: () => ipcRenderer.invoke("wicked:home-stop")
 }));
