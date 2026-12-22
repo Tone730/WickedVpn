@@ -500,6 +500,47 @@ public sealed class WickedPipeServer(
                     externalLayers.StopProxy(request.LayerConfig));
                 break;
 
+            case "system-proxy":
+                // v0.5.7: layerConfig JSON {action:on|off|status,port,kind}.
+                // Only local Wicked ports; original settings restored on off.
+                var sp = "invalid";
+                try {
+                    using var doc = JsonDocument.Parse(request.LayerConfig ?? "{}");
+                    var action = doc.RootElement.GetProperty("action").GetString();
+                    sp = action switch {
+                        "on" => SystemProxy.Enable(doc.RootElement.GetProperty("port").GetInt32(),
+                            doc.RootElement.GetProperty("kind").GetString() ?? ""),
+                        "off" => SystemProxy.Disable(),
+                        "status" => SystemProxy.Status(),
+                        _ => "invalid" };
+                } catch { sp = "invalid"; }
+                response = new IpcResponse(sp is "on" or "off" || sp.StartsWith("on:"),
+                    "system-proxy", engine.Status, sp is "invalid" or "failed" ? "SYSTEM_PROXY_FAILED" : null, sp);
+                break;
+            case "split-apply":
+                // v0.5.7 split-tunnel per-app: validate rules + consent.
+                // WFP per-app enforcement is experimental/proof-gated like
+                // the kill switch: without consent, refuse; with consent,
+                // rules are validated and reported as staged, never claimed
+                // enforced until Windows proof passes.
+                var split = "invalid";
+                try {
+                    using var doc = JsonDocument.Parse(request.LayerConfig ?? "{}");
+                    var consent = doc.RootElement.TryGetProperty("consent", out var c) && c.GetBoolean();
+                    var rules = doc.RootElement.GetProperty("rules");
+                    var count = 0; var valid = rules.ValueKind == JsonValueKind.Array && rules.GetArrayLength() <= 50;
+                    if (valid) foreach (var r in rules.EnumerateArray()) {
+                        var app = r.GetProperty("app").GetString() ?? "";
+                        var mode = r.GetProperty("mode").GetString() ?? "";
+                        if (!app.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+                            !app.Contains(":\\") || mode is not ("tunnel" or "bypass" or "block")) { valid = false; break; }
+                        count++;
+                    }
+                    split = !valid ? "invalid" : !consent ? "consent-required" : $"staged:{count}";
+                } catch { split = "invalid"; }
+                response = new IpcResponse(split.StartsWith("staged"), "split-apply", engine.Status,
+                    split == "invalid" ? "SPLIT_RULES_INVALID" : split == "consent-required" ? "CONSENT_REQUIRED" : null, split);
+                break;
             case "kill-switch-status":
                 var ksStatus = await wireGuardEngine.KillSwitchStatusAsync(cancellationToken);
                 response = new IpcResponse(true, "kill-switch-status", wireGuardEngine.Status, null,

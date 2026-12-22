@@ -44,5 +44,9 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   // v0.5.6 VpnHood: key -> DPAPI vault only; connect needs consent flag.
   vpnhoodProvision: (key) => ipcRenderer.invoke("wicked:vpnhood-provision", String(key ?? "")),
   vpnhoodConnect: (consent) => ipcRenderer.invoke("wicked:vpnhood-connect", consent === true),
-  vpnhoodStatus: () => ipcRenderer.invoke("wicked:vpnhood-status")
+  vpnhoodStatus: () => ipcRenderer.invoke("wicked:vpnhood-status"),
+  // v0.5.7 system proxy (OFF default, restore on off) + split staging.
+  systemProxy: (action, port, kind) => ipcRenderer.invoke("wicked:system-proxy",
+    String(action ?? ""), Number(port ?? 0), String(kind ?? "")),
+  splitApply: (json) => ipcRenderer.invoke("wicked:split-apply", String(json ?? ""))
 }));

@@ -193,6 +193,21 @@ ipcMain.handle("wicked:vpnhood-status", async event => {
   assertTrustedFrame(event);
   return requestService({ command: "vpnhood-status" }, 10000);
 });
+// v0.5.7 system-wide proxy + split-tunnel staging (OFF/consent gated).
+ipcMain.handle("wicked:system-proxy", async (event, action, port, kind) => {
+  assertTrustedFrame(event);
+  if (!["on", "off", "status"].includes(action) ||
+      (action === "on" && (![1080, 10808, 10809, 10812, 10813].includes(port) || !["socks5", "http"].includes(kind))))
+    return { success: false, command: "system-proxy", errorCode: "INVALID_REQUEST" };
+  return requestService({ command: "system-proxy",
+    layerConfig: JSON.stringify({ action, port: port ?? 0, kind: kind ?? "" }) }, 15000);
+});
+ipcMain.handle("wicked:split-apply", async (event, json) => {
+  assertTrustedFrame(event);
+  if (typeof json !== "string" || json.length === 0 || json.length > 8000)
+    return { success: false, command: "split-apply", errorCode: "INVALID_REQUEST" };
+  return requestService({ command: "split-apply", layerConfig: json }, 15000);
+});
 ipcMain.handle("wicked:disconnect", async event => {
   assertTrustedFrame(event);
   return requestService({ command: "disconnect" }, 45000);
