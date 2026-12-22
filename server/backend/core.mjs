@@ -22,10 +22,42 @@ export function validAccountNumber(number) {
 
 export function createStore() { return { accounts: new Map(), created: 0 }; }
 
-export function createAccount(store, rand) {
+// No personal fields exist in the account model — by design there is nowhere
+// to put a name/email/phone/address, so none can leak or be handed over.
+export const PERSONAL_FIELDS = ["name","email","phone","address","password","username","dob","dateOfBirth","firstName","lastName","billingName"];
+export function rejectPersonalFields(body = {}){
+  const found = PERSONAL_FIELDS.filter(f => body && typeof body === "object" && f in body && body[f] !== undefined && body[f] !== null && body[f] !== "");
+  return found.length ? { ok:false, error:`Wicked accounts are anonymous numbers only — do not send personal fields (${found.join(", ")}). Nothing was stored.` } : { ok:true };
+}
+export function scrubPersonalText(text){
+  // Support tickets / admin notes: strip things users paste by accident.
+  return String(text ?? "")
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email-redacted]")
+    .replace(/\b(?:\d[ -]?){15,16}\b/g, "[number-redacted]")
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, m => m.replace(/\D/g,"").length >= 10 ? "[phone-redacted]" : m);
+}
+export const RETENTION = { securityEventsDays:30, acknowledgedAlertsDays:30, adminLogDays:90,
+  sentOutboxDays:7, closedTicketsDays:30, paymentEventDays:2555, accountCreatedGranularity:"day" };
+export function pruneStore(store, now = Date.now()){
+  const cut = d => now - d*864e5; let pruned = 0;
+  const keep = (arr, fn) => { if(!Array.isArray(arr)) return arr; const k = arr.filter(fn); pruned += arr.length-k.length; return k; };
+  store.securityEvents = keep(store.securityEvents, e => e.at > cut(RETENTION.securityEventsDays));
+  store.securityAlerts = keep(store.securityAlerts, a => !a.acknowledged || (a.acknowledgedAt ?? a.at) > cut(RETENTION.acknowledgedAlertsDays));
+  store.adminLog = keep(store.adminLog, l => l.at > cut(RETENTION.adminLogDays));
+  store.outbox = keep(store.outbox, o => !o.sent || (o.sentAt ?? o.at) > cut(RETENTION.sentOutboxDays));
+  store.tickets = keep(store.tickets, t => t.status !== "closed" || t.updatedAt > cut(RETENTION.closedTicketsDays));
+  store.paymentEvents = keep(store.paymentEvents, e => e.at > cut(RETENTION.paymentEventDays));
+  for(const a of store.accounts?.values() ?? []){ if(a.lastSeenAt != null){ a.lastSeenAt = null; pruned++; } }
+  store.lockouts = Object.fromEntries(Object.entries(store.lockouts ?? {}).filter(([,u]) => u > now));
+  return { ok:true, pruned, retention: RETENTION };
+}
+export function createAccount(store, rand, body = {}) {
+  const check = rejectPersonalFields(body); if(!check.ok) return check;
   let number = generateAccountNumber(rand);
   while (store.accounts.has(hashAccount(number))) number = generateAccountNumber(rand);
-  store.accounts.set(hashAccount(number), { createdAt: Date.now(), plan: "none", devices: 0, status: "pending", planExpiresAt: null, trialPlan: null, trialEndsAt: null, note: "", lastSeenAt: null });
+  // createdAt rounded to the UTC day: no per-user connection/signup timeline.
+  const day = Math.floor(Date.now()/864e5)*864e5;
+  store.accounts.set(hashAccount(number), { createdAt: day, plan: "none", devices: 0, status: "pending", planExpiresAt: null, trialPlan: null, trialEndsAt: null, note: "" });
   store.created++;
   return { accountNumber: formatAccount(number),
     note: "Save this number — it is your only login. It cannot be recovered." };
@@ -37,7 +69,7 @@ export function verifyAccount(store, number) {
     const a = Buffer.from(key), b = Buffer.from(hash);
     if (a.length === b.length && timingSafeEqual(a, b)) {
       const acct = store.accounts.get(key);
-      acct.lastSeenAt = Date.now(); return { ok: true, plan: effectivePlan(acct, Date.now(), store), basePlan: acct.plan, status: acct.status ?? "active", access: accessState(acct, Date.now(), store), trialEndsAt: acct.trialEndsAt ?? null, planExpiresAt: acct.planExpiresAt ?? null, devices: acct.devices,
+      return { ok: true, plan: effectivePlan(acct, Date.now(), store), basePlan: acct.plan, status: acct.status ?? "active", access: accessState(acct, Date.now(), store), trialEndsAt: acct.trialEndsAt ?? null, planExpiresAt: acct.planExpiresAt ?? null, devices: acct.devices,
         note: acct.plan === "none" ? "No paid plan — payments are not open yet." : undefined };
     }
   }
@@ -51,7 +83,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.3.7",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.4.1",
     accounts: store.accounts.size, directorySample: true,
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -75,6 +107,7 @@ export const PLANS = {
   pro:   { id:"pro",   priceUsd:5, devices:10, paid:true, dataLimitBytes:null },
 };
 export function planOf(acct){ return PLANS[acct?.plan] ?? PLANS.none; }
+export function hashDeviceId(deviceId){ return "h:" + createHash("sha256").update("wicked-device|" + String(deviceId)).digest("hex").slice(0,32); }
 export function registerDevice(store, number, deviceId){
   const v = verifyAccount(store, number); if(!v.ok) return v;
   if(!/^[A-Za-z0-9_-]{8,64}$/.test(String(deviceId??""))) return {ok:false,error:"Invalid device id."};
@@ -83,15 +116,16 @@ export function registerDevice(store, number, deviceId){
   const plan = PLANS[effectivePlan(acct, Date.now(), store)] ?? PLANS.none;
   if (plan.id === "none") return { ok:false, error:"No active plan. Contact admin.", access: acc };
   acct.deviceIds ??= new Set();
-  if(!acct.deviceIds.has(deviceId) && acct.deviceIds.size >= plan.devices)
+  const dh = hashDeviceId(deviceId); // raw device id never stored
+  if(!acct.deviceIds.has(dh) && acct.deviceIds.size >= plan.devices)
     return {ok:false,error:`Device limit reached (${plan.devices} on ${plan.id}). Remove a device or upgrade.`,limit:plan.devices};
-  acct.deviceIds.add(deviceId); acct.devices = acct.deviceIds.size;
+  acct.deviceIds.add(dh); acct.devices = acct.deviceIds.size;
   return {ok:true,devices:acct.devices,limit:plan.devices,plan:plan.id,userId:userIdOf(hashAccount(number))};
 }
 export function removeDevice(store, number, deviceId){
   const v = verifyAccount(store, number); if(!v.ok) return v;
   const acct = store.accounts.get(hashAccount(number));
-  acct.deviceIds?.delete(deviceId); acct.devices = acct.deviceIds?.size ?? 0;
+  acct.deviceIds?.delete(hashDeviceId(deviceId)); acct.deviceIds?.delete(deviceId); acct.devices = acct.deviceIds?.size ?? 0;
   return {ok:true,devices:acct.devices};
 }
 // Referrals: code is derived, never reveals account number.
@@ -195,7 +229,7 @@ export function adminAction(store, ref, action, opts = {}, now = Date.now()){
     case "end-trial": acct.trialPlan = null; acct.trialEndsAt = null; break;
     case "extend": { const base = Math.max(now, acct.planExpiresAt || 0); acct.planExpiresAt = base + (days || 30)*864e5; acct.status = "active"; break; }
     case "revoke": acct.plan = "none"; acct.planExpiresAt = null; acct.trialPlan = null; acct.trialEndsAt = null; acct.status = "denied"; break;
-    case "set-note": acct.note = String(opts.note ?? "").slice(0,200); break;
+    case "set-note": acct.note = scrubPersonalText(opts.note ?? "").slice(0,200); break;
     case "remove-devices": acct.deviceIds?.clear(); acct.devices = 0; break;
     case "set-data-limit": { const gb = Number(opts.dataLimitGb); acct.dataLimitBytes = opts.dataLimitGb === null || gb < 0 ? null : Math.round(gb * 1e9); break; }
     case "reset-usage": acct.dataUsedBytes = 0; acct.usagePeriodStart = now; break;
@@ -222,19 +256,27 @@ export function adminLog(store){ return { ok:true, log: [...(store.adminLog ?? [
 // --- v0.2.8 admin research round (wg-easy/Outline/Netmaker/Mysterium gaps) ---
 // Persistence: serialize whole store to JSON file (DATA_FILE). Grants survive restart.
 export function serializeStore(store){
+  pruneStore(store);
   return JSON.stringify({ created: store.created||0, referrals: store.referrals||0,
-    accounts:[...store.accounts.entries()].map(([h,a])=>[h,{...a,deviceIds:[...(a.deviceIds??[])]}]),
-    adminLog: store.adminLog??[], servers: store.servers??[], usage: store.usage??[],
+    accounts:[...store.accounts.entries()].map(([h,a])=>{ const {lastSeenAt, ...rest}=a; return [h,{...rest,deviceIds:[...(a.deviceIds??[])].map(d=>String(d).startsWith("h:")?d:hashDeviceId(d))}]; }),
+    adminLog: store.adminLog??[], servers: store.servers??[], usageTotals: store.usageTotals??null,
     settings: store.settings??{}, outbox: store.outbox??[], peers: store.peers??[], peerRemovals: store.peerRemovals??[],
-    securityEvents: store.securityEvents??[], securityAlerts: store.securityAlerts??[], lockouts: store.lockouts??{}, groups: store.groups??[], invites: store.invites??[], tickets: store.tickets??[], paymentEvents: store.paymentEvents??[], portForwards: store.portForwards??[], pfRemovals: store.pfRemovals??[] });
+    securityEvents: store.securityEvents??[], securityAlerts: store.securityAlerts??[], lockouts: store.lockouts??{}, groups: store.groups??[], invites: store.invites??[], tickets: store.tickets??[], paymentEvents: store.paymentEvents??[], portForwards: store.portForwards??[], pfRemovals: store.pfRemovals??[], legalRequests: store.legalRequests??[] });
 }
 export function deserializeStore(json){
   const d = typeof json==="string" ? JSON.parse(json) : json;
   const store = createStore(); store.created=d.created||0; store.referrals=d.referrals||0;
-  for(const [h,a] of d.accounts??[]) store.accounts.set(h,{...a,deviceIds:new Set(a.deviceIds??[])});
-  store.adminLog=d.adminLog??[]; store.servers=d.servers??[]; store.usage=d.usage??[];
+  for(const [h,a] of d.accounts??[]){ const {lastSeenAt, ...rest}=a;
+    store.accounts.set(h,{...rest,deviceIds:new Set((a.deviceIds??[]).map(x=>String(x).startsWith("h:")?x:hashDeviceId(x)))}); }
+  store.adminLog=d.adminLog??[]; store.servers=d.servers??[];
+  // Migrate old per-event usage history into aggregates, then drop the history.
+  store.usageTotals=d.usageTotals??null;
+  if(!store.usageTotals && Array.isArray(d.usage)){ store.usageTotals={bytesIn:0,bytesOut:0,byServer:{}};
+    for(const u of d.usage){ store.usageTotals.bytesIn+=u.bytesIn||0; store.usageTotals.bytesOut+=u.bytesOut||0;
+      if(u.serverId) store.usageTotals.byServer[u.serverId]=(store.usageTotals.byServer[u.serverId]||0)+(u.bytesIn||0)+(u.bytesOut||0); } }
+  delete store.usage;
   store.settings=d.settings??{}; store.outbox=d.outbox??[]; store.peers=d.peers??[]; store.peerRemovals=d.peerRemovals??[];
-  store.securityEvents=d.securityEvents??[]; store.securityAlerts=d.securityAlerts??[]; store.lockouts=d.lockouts??{}; store.groups=d.groups??[]; store.invites=d.invites??[]; store.tickets=d.tickets??[]; store.paymentEvents=d.paymentEvents??[]; store.portForwards=d.portForwards??[]; store.pfRemovals=d.pfRemovals??[]; store.persistent=true; return store;
+  store.securityEvents=d.securityEvents??[]; store.securityAlerts=d.securityAlerts??[]; store.lockouts=d.lockouts??{}; store.groups=d.groups??[]; store.invites=d.invites??[]; store.tickets=d.tickets??[]; store.paymentEvents=d.paymentEvents??[]; store.portForwards=d.portForwards??[]; store.pfRemovals=d.pfRemovals??[]; store.legalRequests=d.legalRequests??[]; store.persistent=true; return store;
 }
 // Revenue: MRR estimate from active paid plans (manual grants count, labeled estimate; no payments yet)
 export function revenueStats(store, now=Date.now()){
@@ -293,9 +335,12 @@ export function directoryOf(store, now = Date.now()){
 // Bandwidth usage (reported by servers/clients; honest: only what is reported)
 export function recordUsage(store, ref, bytesIn, bytesOut, serverId){
   const [hash,acct]=findAcct(store,ref); if(!acct) return {ok:false,error:"User not found."};
-  const rec={at:Date.now(),userId:userIdOf(hash),serverId:String(serverId||"").slice(0,40),
+  const rec={userId:userIdOf(hash),serverId:String(serverId||"").slice(0,40),
     bytesIn:Math.max(0,Number(bytesIn)||0),bytesOut:Math.max(0,Number(bytesOut)||0)};
-  store.usage??=[]; store.usage.push(rec); if(store.usage.length>10000) store.usage.splice(0,store.usage.length-10000);
+  // Aggregate counters only — no per-user usage timeline is kept.
+  store.usageTotals??={bytesIn:0,bytesOut:0,byServer:{}};
+  store.usageTotals.bytesIn+=rec.bytesIn; store.usageTotals.bytesOut+=rec.bytesOut;
+  if(rec.serverId) store.usageTotals.byServer[rec.serverId]=(store.usageTotals.byServer[rec.serverId]||0)+rec.bytesIn+rec.bytesOut;
   acct.dataUsedBytes = (acct.dataUsedBytes ?? 0) + rec.bytesIn + rec.bytesOut;
   const limit = dataLimitOf(store, acct), over = limit !== null && acct.dataUsedBytes >= limit;
   let peersRemoved = 0;
@@ -305,10 +350,9 @@ export function recordUsage(store, ref, bytesIn, bytesOut, serverId){
   return {ok:true,recorded:rec,dataUsedBytes:acct.dataUsedBytes,dataLimitBytes:limit,overDataLimit:over,peersRemoved};
 }
 export function usageStats(store){
-  const byUser={},byServer={}; let totalIn=0,totalOut=0;
-  for(const u of store.usage??[]){ totalIn+=u.bytesIn; totalOut+=u.bytesOut;
-    byUser[u.userId]=(byUser[u.userId]??0)+u.bytesIn+u.bytesOut;
-    if(u.serverId) byServer[u.serverId]=(byServer[u.serverId]??0)+u.bytesIn+u.bytesOut; }
+  const byUser={},byServer={...(store.usageTotals?.byServer??{})};
+  let totalIn=store.usageTotals?.bytesIn??0,totalOut=store.usageTotals?.bytesOut??0;
+  for(const [h,a] of store.accounts) if(a.dataUsedBytes) byUser[userIdOf(h)]=a.dataUsedBytes;
   const top=Object.entries(byUser).sort((a,b)=>b[1]-a[1]).slice(0,20).map(([userId,bytes])=>({userId,bytes}));
   return {ok:true,totalBytes:totalIn+totalOut,bytesIn:totalIn,bytesOut:totalOut,topUsers:top,byServer,
     note:"Only reported usage counts — servers must POST /admin/usage. No report = 0, not estimated."};
@@ -423,7 +467,7 @@ export function verifyAccessToken(store, token, { env = {}, now = Date.now(), de
   if (overDataLimit(store, acct, now)) return { ok:false, error:"Data limit reached.", access:"data-limit" };
   const plan = effectivePlan(acct, now, store);
   if (plan === "none" || plan !== payload.plan) return fail("Plan changed — sign in again.");
-  if (!(acct.deviceIds ?? new Set()).has(payload.deviceId)) return fail("Device was removed by admin.");
+  if (!(acct.deviceIds ?? new Set()).has(hashDeviceId(payload.deviceId))) return fail("Device was removed by admin.");
   return { ok:true, userId:payload.sub, plan, access:acc, deviceId:payload.deviceId, expiresAt:payload.exp };
 }
 // Server peer registry: the tunnel-side enforcement list.
@@ -913,7 +957,7 @@ export function adminHealth(store, now = Date.now()){
 // Support tickets: account-number login, admin replies/closes. No email needed.
 export function createTicket(store, number, subject, message, now = Date.now()){
   const v = verifyAccount(store, number); if(!v.ok) return v;
-  const subj = String(subject||"").trim().slice(0,120), msg = String(message||"").trim().slice(0,4000);
+  const subj = scrubPersonalText(subject||"").trim().slice(0,120), msg = scrubPersonalText(message||"").trim().slice(0,4000);
   if(!subj || !msg) return { ok:false, error:"Ticket needs subject and message." };
   store.tickets ??= [];
   const userId = userIdOf(hashAccount(number));
@@ -935,7 +979,7 @@ export function replyTicket(store, number, ticketId, message, now = Date.now()){
   const t = (store.tickets??[]).find(x=>x.id===ticketId);
   if(!t || t.userId!==userIdOf(hashAccount(number))) return { ok:false, error:"Ticket not found." };
   if(t.status==="closed") return { ok:false, error:"Ticket closed — open a new one." };
-  const msg = String(message||"").trim().slice(0,4000); if(!msg) return { ok:false, error:"Empty message." };
+  const msg = scrubPersonalText(message||"").trim().slice(0,4000); if(!msg) return { ok:false, error:"Empty message." };
   t.messages.push({from:"user",at:now,text:msg}); t.status="open"; t.updatedAt=now;
   return { ok:true, ticket:t };
 }
@@ -947,7 +991,7 @@ export function adminTickets(store, { status } = {}){
 export function adminTicketAction(store, ticketId, action, opts = {}, now = Date.now()){
   const t = (store.tickets??[]).find(x=>x.id===ticketId);
   if(!t) return { ok:false, error:"Ticket not found." };
-  if(action==="reply"){ const msg=String(opts.message||"").trim().slice(0,4000); if(!msg) return {ok:false,error:"Empty reply."};
+  if(action==="reply"){ const msg=scrubPersonalText(opts.message||"").trim().slice(0,4000); if(!msg) return {ok:false,error:"Empty reply."};
     t.messages.push({from:"admin",at:now,text:msg}); t.status="answered"; }
   else if(action==="close") t.status="closed";
   else if(action==="reopen") t.status="open";
@@ -1116,9 +1160,9 @@ export function requestConnection(store, number, deviceId, opts = {}){
   if (!peer){
     const tunnelIp = allocateTunnelIp(store, server);
     if (!tunnelIp) return { ok:false, error:"Server tunnel subnet full — pick another location." };
-    peer = { userId:uid, serverId:server.id, publicKey:clientPublicKey, tunnelIp, deviceId, addedAt:now };
+    peer = { userId:uid, serverId:server.id, publicKey:clientPublicKey, tunnelIp, deviceHash:hashDeviceId(deviceId), addedAt:Math.floor(now/864e5)*864e5 };
     store.peers.push(peer);
-  } else { peer.userId = uid; peer.deviceId = deviceId; peer.tunnelIp ??= allocateTunnelIp(store, server); if (!peer.tunnelIp) return { ok:false, error:"Server tunnel subnet full." }; }
+  } else { peer.userId = uid; peer.deviceHash = hashDeviceId(deviceId); delete peer.deviceId; peer.tunnelIp ??= allocateTunnelIp(store, server); if (!peer.tunnelIp) return { ok:false, error:"Server tunnel subnet full." }; }
   const mtu = Math.min(server.mtu || 1420, mtuForPath(pathMtu || 1500));
   const config = buildClientConfig({ tunnelIp: peer.tunnelIp, dns: server.dns, mtu, server });
   const audit = auditTunnelConfig(config);
@@ -1147,4 +1191,50 @@ export function userPortForward(store, number, opts = {}){
   if (accessState(acct, now, store) !== "active") return { ok:false, error:"Access not active." };
   return allocatePortForward(store, { userId:uid, server, tunnelIp:peer.tunnelIp, protocol, internalPort,
     plan: effectivePlan(acct, now, store), now });
+}
+
+// --- v0.4.1 Mullvad-style no-data pack: transparency + warrant canary ---
+// The defense is architectural: activity data is not collected, so there is
+// nothing to hand over. Docs: docs/legal/TRANSPARENCY.md, LAW_ENFORCEMENT.md.
+export const DATA_INVENTORY = [
+  { data:"Account number", stored:"SHA-256 hash only; number itself never stored", purpose:"login + entitlement", retention:"until account deleted" },
+  { data:"Plan / trial / expiry / status", stored:"yes", purpose:"access enforcement", retention:"until account deleted" },
+  { data:"Device ids", stored:"salted-style SHA-256 hash prefix only", purpose:"device limit", retention:"until device removed/account deleted" },
+  { data:"WireGuard public key + tunnel IP", stored:"yes, per active peer", purpose:"routing the tunnel", retention:"until peer revoked/removed" },
+  { data:"Traffic content / destinations / DNS queries", stored:"never", purpose:"—", retention:"never collected" },
+  { data:"Source IP addresses", stored:"never raw; salted hash prefix in security events only", purpose:"abuse lockout", retention:`${RETENTION.securityEventsDays} days` },
+  { data:"Connection timestamps / last seen", stored:"never (removed v0.4.1)", purpose:"—", retention:"never collected" },
+  { data:"Bandwidth", stored:"aggregate counters + per-account total for data caps; no timeline", purpose:"data-limit enforcement", retention:"until reset/account deleted" },
+  { data:"Payment identity (card/PayPal)", stored:"never here; processor holds it under its policy", purpose:"checkout", retention:"processor + tax law" },
+  { data:"Payment event id + plan granted", stored:"yes", purpose:"idempotency + accounting", retention:`${RETENTION.paymentEventDays} days` },
+  { data:"Support tickets", stored:"account-hash id + scrubbed text (emails/numbers redacted)", purpose:"support", retention:`closed + ${RETENTION.closedTicketsDays} days` },
+  { data:"Admin notes / audit log", stored:"scrubbed note; action log with hash-prefix ids", purpose:"operations/abuse", retention:`${RETENTION.adminLogDays} days (log)` },
+  { data:"Name / email / phone / address", stored:"no field exists; rejected if sent", purpose:"—", retention:"never collected" },
+];
+export function transparencyReport(store, now = Date.now()){
+  pruneStore(store, now);
+  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.4.1",
+    claim:"No activity logs: no traffic, destinations, DNS queries, source IPs, or connection timestamps are collected. This is a design statement, not yet an independent audit.",
+    audited:false, ramOnlyServers:"required for production servers (server/ram-only/check.sh); no production server exists yet",
+    accounts:store.accounts.size, legalRequestsReceived:store.legalRequests?.length ?? 0,
+    dataInventory:DATA_INVENTORY, retention:RETENTION,
+    anonymousPayments:["cash by mail (planned)","Monero (planned)","vouchers (planned)","card/PayPal via processor (identity held by processor, not linked to activity)"],
+    note:"Counts only. A request about a specific account can only ever return the inventory rows marked stored — activity rows do not exist." };
+}
+export function warrantCanary(env = {}, now = Date.now()){
+  const statement = env.CANARY_STATEMENT || null, updated = env.CANARY_UPDATED || null;
+  const updatedMs = updated ? Date.parse(updated) : NaN;
+  const ageDays = Number.isFinite(updatedMs) ? Math.floor((now-updatedMs)/864e5) : null;
+  const fresh = ageDays !== null && ageDays >= 0 && ageDays <= 45;
+  return { ok:true, published:!!statement, fresh, updated, ageDays,
+    statement: statement || "NOT PUBLISHED YET — operator must set CANARY_STATEMENT + CANARY_UPDATED and refresh at least every 45 days. An absent/stale canary must be treated as no assurance.",
+    template:"As of [date], Wicked VPN has not received any secret court order, gag order, or demand to log user activity, and has not installed any backdoor. [Operator: sign + date this statement; refresh monthly.]",
+    note:"A canary is a signal, not legal protection. The protection is not collecting the data. Lawyer review required before relying on this." };
+}
+export function recordLegalRequest(store, { kind = "request", outcome = "no-data" } = {}, now = Date.now()){
+  // Count + coarse kind only. Never store target account/IP/name from a request.
+  store.legalRequests ??= [];
+  const rec = { at: Math.floor(now/864e5)*864e5, kind:String(kind).slice(0,40), outcome:String(outcome).slice(0,40) };
+  store.legalRequests.push(rec); logAdmin(store,"legal-request","-",rec.kind+":"+rec.outcome);
+  return { ok:true, total:store.legalRequests.length, record:rec };
 }
