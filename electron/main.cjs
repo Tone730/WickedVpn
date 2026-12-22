@@ -208,6 +208,68 @@ ipcMain.handle("wicked:split-apply", async (event, json) => {
     return { success: false, command: "split-apply", errorCode: "INVALID_REQUEST" };
   return requestService({ command: "split-apply", layerConfig: json }, 15000);
 });
+// v0.5.9 SIMPLE CONNECT: saved-tunnel auto path + one-click home setup.
+// Home setup runs the BUNDLED script elevated via a normal Windows UAC
+// admin prompt (Start-Process -Verb RunAs) — never silent elevation,
+// consent flag required, fixed script names only, no caller paths/args.
+ipcMain.handle("wicked:home-setup", async (event, kind, consent) => {
+  assertTrustedFrame(event);
+  if (consent !== true)
+    return { success: false, command: "home-setup", errorCode: "CONSENT_REQUIRED" };
+  const scriptName = kind === "wireguard" ? "Setup-WickedHomeServer.ps1"
+    : kind === "vpnhood" ? "Setup-VpnHoodServer.ps1" : null;
+  if (!scriptName)
+    return { success: false, command: "home-setup", errorCode: "INVALID_REQUEST" };
+  const fs = require("node:fs");
+  const { spawn } = require("node:child_process");
+  const candidates = [
+    path.join(process.resourcesPath || "", "scripts-home", scriptName),
+    path.join(__dirname, "../server", kind === "wireguard" ? "home-windows" : "vpnhood", scriptName),
+  ];
+  const script = candidates.find(p => { try { return fs.existsSync(p); } catch { return false; } });
+  if (!script)
+    return { success: false, command: "home-setup", errorCode: "SETUP_SCRIPT_NOT_BUNDLED" };
+  const ps = `try { $p = Start-Process powershell -Verb RunAs -Wait -PassThru ` +
+    `-ArgumentList '-ExecutionPolicy','Bypass','-File','${script.replace(/'/g, "''")}'; exit $p.ExitCode } ` +
+    `catch { exit 1223 }`; // 1223 = user cancelled the UAC prompt
+  return new Promise(resolve => {
+    const child = spawn("powershell.exe",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+      { windowsHide: true });
+    const timer = setTimeout(() => { child.kill(); resolve(
+      { success: false, command: "home-setup", errorCode: "SETUP_TIMEOUT" }); }, 600000);
+    child.on("error", () => { clearTimeout(timer); resolve(
+      { success: false, command: "home-setup", errorCode: "SETUP_LAUNCH_FAILED" }); });
+    child.on("close", code => { clearTimeout(timer); resolve(code === 0
+      ? { success: true, command: "home-setup", detail: kind }
+      : { success: false, command: "home-setup",
+          errorCode: code === 1223 ? "ADMIN_CANCELLED" : "SETUP_FAILED" }); });
+  });
+});
+for (const [channel, command, timeout] of [
+  ["wicked:simple-status", "simple-status", 10000],
+  ["wicked:simple-forget", "simple-forget", 10000],
+  ["wicked:home-peer-connect", "home-peer-connect", 60000],
+  ["wicked:vpnhood-provision-file", "vpnhood-provision-file", 30000],
+]) {
+  ipcMain.handle(channel, async event => {
+    assertTrustedFrame(event);
+    return requestService({ command }, timeout);
+  });
+}
+ipcMain.handle("wicked:simple-save", async (event, kind, config) => {
+  assertTrustedFrame(event);
+  if (typeof kind !== "string" || kind.length > 40 ||
+      typeof config !== "string" || config.length > 13000)
+    return { success: false, command: "simple-save", errorCode: "INVALID_REQUEST" };
+  return requestService({ command: "simple-save",
+    layerConfig: JSON.stringify({ kind, config }) }, 15000);
+});
+ipcMain.handle("wicked:simple-connect", async (event, consent) => {
+  assertTrustedFrame(event);
+  return requestService({ command: "simple-connect",
+    consentNoKillSwitch: consent === true }, 90000);
+});
 ipcMain.handle("wicked:disconnect", async event => {
   assertTrustedFrame(event);
   return requestService({ command: "disconnect" }, 45000);

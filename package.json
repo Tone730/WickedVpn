@@ -1,7 +1,7 @@
 {
   "name": "wicked-vpn",
   "private": true,
-  "version": "0.5.8",
+  "version": "0.5.9",
   "description": "WICKED VPN - secure WireGuard VPN client (development build)",
   "author": "Tone730",
   "type": "module",
@@ -109,6 +109,20 @@
       {
         "from": "build/icon.ico",
         "to": "icon.ico"
+      },
+      {
+        "from": "server/home-windows",
+        "to": "scripts-home",
+        "filter": [
+          "Setup-WickedHomeServer.ps1"
+        ]
+      },
+      {
+        "from": "server/vpnhood",
+        "to": "scripts-home",
+        "filter": [
+          "Setup-VpnHoodServer.ps1"
+        ]
       }
     ],
     "asar": true,

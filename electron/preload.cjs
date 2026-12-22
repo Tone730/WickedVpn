@@ -48,5 +48,15 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   // v0.5.7 system proxy (OFF default, restore on off) + split staging.
   systemProxy: (action, port, kind) => ipcRenderer.invoke("wicked:system-proxy",
     String(action ?? ""), Number(port ?? 0), String(kind ?? "")),
-  splitApply: (json) => ipcRenderer.invoke("wicked:split-apply", String(json ?? ""))
+  splitApply: (json) => ipcRenderer.invoke("wicked:split-apply", String(json ?? "")),
+  // v0.5.9 Simple Connect: big CONNECT auto path + one-click home setup
+  // (UAC admin prompt, consent required). Config goes to the service
+  // DPAPI vault only; simpleStatus returns the kind, never the config.
+  homeSetup: (kind, consent) => ipcRenderer.invoke("wicked:home-setup", String(kind ?? ""), consent === true),
+  homePeerConnect: () => ipcRenderer.invoke("wicked:home-peer-connect"),
+  vpnhoodProvisionFile: () => ipcRenderer.invoke("wicked:vpnhood-provision-file"),
+  simpleStatus: () => ipcRenderer.invoke("wicked:simple-status"),
+  simpleSave: (kind, config) => ipcRenderer.invoke("wicked:simple-save", String(kind ?? ""), String(config ?? "")),
+  simpleConnect: (consent) => ipcRenderer.invoke("wicked:simple-connect", consent === true),
+  simpleForget: () => ipcRenderer.invoke("wicked:simple-forget")
 }));
