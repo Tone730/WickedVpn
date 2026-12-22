@@ -41,3 +41,11 @@ test("rejects malformed JSON", () => {
 test("rejects oversized outbound requests", () => {
   assert.throws(() => encodeFrame({ data: "x".repeat(MAX_FRAME) }), /REQUEST_TOO_LARGE/);
 });
+
+
+test("rejects invalid UTF-8 instead of accepting replacement characters", () => {
+  const payload = Buffer.from([0x7b, 0x22, 0x78, 0x22, 0x3a, 0x22, 0xc3, 0x28, 0x22, 0x7d]);
+  const header = Buffer.alloc(4);
+  header.writeInt32LE(payload.length);
+  assert.throws(() => decodeFrame(Buffer.concat([header, payload])), /INVALID_SERVICE_RESPONSE/);
+});
