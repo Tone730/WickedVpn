@@ -89,7 +89,7 @@ export function sparklinePoints(samples: StatSample[], width = 300, height = 64)
 
 const SETTINGS_KEYS = ["wicked.preferences", "wicked.favorites", "wicked.recents", "wicked.selectedLocation", "wicked.proxyProfiles", "wicked.splitTunnel", "wicked.automationRules"] as const;
 export function exportSettings(store: Record<string, string | null>): string {
-  const out: Record<string, unknown> = { app: "wicked-vpn", version: "0.2.3", exportedAt: new Date().toISOString(), settings: {} };
+  const out: Record<string, unknown> = { app: "wicked-vpn", version: "0.2.4", exportedAt: new Date().toISOString(), settings: {} };
   for (const k of SETTINGS_KEYS) {
     const v = store[k];
     if (v == null) continue;

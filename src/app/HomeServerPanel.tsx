@@ -5,6 +5,7 @@ import { DNS_PRESETS } from "../lib/enhance";
 import { makeManagedPeers, revokePeer, rotatePeer, setPeerCap, buildManagedConfigs, evaluateHealth, healthScore, type ManagedPeer } from "../lib/enhance2";
 import type { WgKeyPair } from "../lib/home-server";
 import QRCode from "qrcode";
+import { buildZip, peerPackFiles } from "../lib/enhance3";
 
 function download(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
@@ -101,6 +102,10 @@ export default function HomeServerPanel() {
       {error && <div className="module-foot"><AlertTriangle size={14} /> {error}</div>}
       {confs && <>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+          <button className="outline" style={{width:"auto"}} onClick={() => { const zip = buildZip(peerPackFiles(confs.serverConf, confs.clientConfs));
+            const url = URL.createObjectURL(new Blob([zip.buffer as ArrayBuffer], { type: "application/zip" }));
+            const a = document.createElement("a"); a.href = url; a.download = "wicked-peer-pack.zip"; a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000); }}><Download size={14}/> Peer pack (.zip, contains private keys)</button>
           <button className="outline" onClick={() => download("wicked-home-server.conf", confs.serverConf)}><Download size={14} /> Server config (this PC)</button>
           {confs.clientConfs.map(c => <span key={c.ip} style={{display:"inline-flex",gap:6}}>
             <button className="outline" style={{width:"auto"}} onClick={() => download(`wicked-home-${c.name.replace(/\s+/g,"-").toLowerCase()}.conf`, c.conf)}><Download size={14} /> {c.name} config</button>
