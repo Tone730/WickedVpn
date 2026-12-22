@@ -212,9 +212,10 @@ public sealed class WickedPipeServer(
         switch (request.Command)
         {
             case "status":
+                var wgStatus = await wireGuardEngine.RefreshStatusAsync(cancellationToken);
                 response = new IpcResponse(true, "status",
-                    wireGuardEngine.Status.Phase == ConnectionPhase.Connected
-                        ? wireGuardEngine.Status : engine.Status);
+                    wgStatus.Phase is ConnectionPhase.Connected or ConnectionPhase.Faulted
+                        ? wgStatus : engine.Status);
                 break;
 
             case "connect":

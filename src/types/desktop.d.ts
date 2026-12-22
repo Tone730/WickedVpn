@@ -8,6 +8,7 @@ type ServiceResponse = {
     profileId: string | null;
     updatedAt: string;
     safeErrorCode: string | null;
+    rxBytes?: number | null; txBytes?: number | null; lastHandshakeAt?: string | null; endpoint?: string | null; killSwitchActive?: boolean;
   };
   errorCode: string | null;
 };

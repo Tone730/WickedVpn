@@ -375,13 +375,59 @@ public sealed class WireGuardTunnelEngine(
         return false;
     }
 
-    private static string? FindWgExe()
+    // Bundled official binaries first (shipped beside the service in
+    // wireguard/, signature+hash verified at build time in CI), then a
+    // system WireGuard install. Never PATH.
+    private static string? FindBundledOrSystem(string exeName)
     {
         if (!OperatingSystem.IsWindows()) return null;
+        var bundled = Path.Combine(AppContext.BaseDirectory, "wireguard", exeName);
+        if (File.Exists(bundled)) return bundled;
         var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         if (string.IsNullOrWhiteSpace(pf)) return null;
-        var path = Path.Combine(pf, "WireGuard", "wg.exe");
+        var path = Path.Combine(pf, "WireGuard", exeName);
         return File.Exists(path) ? path : null;
+    }
+    private static string? FindWgExe() => FindBundledOrSystem("wg.exe");
+
+    /// <summary>Real tunnel stats via `wg show &lt;tunnel&gt; dump`: latest
+    /// handshake, rx/tx bytes, endpoint. Called on status polling; a stale
+    /// handshake (&gt;180s) while Connected faults the status honestly so the
+    /// UI reconnect logic (toggle, off by default) can act.</summary>
+    public async Task<ConnectionStatus> RefreshStatusAsync(CancellationToken ct)
+    {
+        if (Status.Phase != ConnectionPhase.Connected) return Status;
+        var wgExe = FindWgExe();
+        if (wgExe is null) return Status;
+        try
+        {
+            var output = await RunCaptureAsync(wgExe, ["show", TunnelName, "dump"], ct);
+            long rx = 0, tx = 0, handshake = 0; string? endpoint = null;
+            foreach (var line in output.Split('\n'))
+            {
+                var parts = line.Trim().Split('\t');
+                // peer line: pubkey psk endpoint allowedips handshake rx tx keepalive
+                if (parts.Length >= 8 && long.TryParse(parts[4], out var hs))
+                {
+                    handshake = Math.Max(handshake, hs);
+                    if (long.TryParse(parts[5], out var r)) rx += r;
+                    if (long.TryParse(parts[6], out var t)) tx += t;
+                    if (parts[2] != "(none)") endpoint = parts[2];
+                }
+            }
+            var hsAt = handshake > 0 ? DateTimeOffset.FromUnixTimeSeconds(handshake) : (DateTimeOffset?)null;
+            var stale = hsAt is null || DateTimeOffset.UtcNow - hsAt > TimeSpan.FromSeconds(180);
+            Status = Status with
+            {
+                Phase = stale ? ConnectionPhase.Faulted : ConnectionPhase.Connected,
+                SafeErrorCode = stale ? "HANDSHAKE_STALE" : null,
+                RxBytes = rx, TxBytes = tx, LastHandshakeAt = hsAt, Endpoint = endpoint,
+                UpdatedAt = DateTimeOffset.UtcNow,
+                KillSwitchActive = EngineFeatureFlags.KillSwitchEnforcementAvailable
+            };
+        }
+        catch { /* keep last known status; polling retries */ }
+        return Status;
     }
 
     private static async Task<string> RunCaptureAsync(string exe, string[] arguments, CancellationToken ct)
@@ -404,11 +450,7 @@ public sealed class WireGuardTunnelEngine(
             return null;
         // Fixed Program Files location only. Searching PATH from a SYSTEM
         // service would let a writable PATH entry substitute the binary.
-        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        if (string.IsNullOrWhiteSpace(programFiles))
-            return null;
-        var path = Path.Combine(programFiles, "WireGuard", "wireguard.exe");
-        return File.Exists(path) ? path : null;
+        return FindBundledOrSystem("wireguard.exe");
     }
 
     private static async Task<IReadOnlyList<GatewayEndpoint>> ResolveGatewayEndpointsAsync(

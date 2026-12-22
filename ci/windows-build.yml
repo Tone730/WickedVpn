@@ -114,6 +114,32 @@ jobs:
           if (Test-Path $license) { Copy-Item $license "wintun/LICENSE.txt" -Force }
           Write-Host "WinTun $version verified (SHA-256 + signature) and bundled."
 
+      - name: Bundle official WireGuard binaries (pinned + hash + signature)
+        shell: pwsh
+        run: |
+          # So users do NOT need a separate WireGuard app install: extract
+          # wireguard.exe + wg.exe from the official signed MSI (MIT).
+          $version = "1.1.1"
+          $expectedSha256 = "7bfed60ad61b785c914b38b61555a975488e1d3ec472dbfb2fcdf498fca75242"
+          $msi = Join-Path $env:RUNNER_TEMP "wireguard-amd64-$version.msi"
+          Invoke-WebRequest -Uri "https://download.wireguard.com/windows-client/wireguard-amd64-$version.msi" -OutFile $msi
+          $actual = (Get-FileHash -Algorithm SHA256 $msi).Hash.ToLowerInvariant()
+          if ($actual -ne $expectedSha256) { throw "WireGuard MSI SHA-256 mismatch: $actual" }
+          $extract = Join-Path $env:RUNNER_TEMP "wg-extract"
+          $proc = Start-Process msiexec -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"$extract`"" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "msiexec administrative extract failed: $($proc.ExitCode)" }
+          $src = Get-ChildItem $extract -Recurse -Filter wireguard.exe | Select-Object -First 1
+          if (-not $src) { throw "wireguard.exe not found in MSI extract" }
+          New-Item -ItemType Directory -Force "service-publish/wireguard" | Out-Null
+          foreach ($name in @("wireguard.exe","wg.exe")) {
+            $file = Join-Path $src.DirectoryName $name
+            if (-not (Test-Path $file)) { throw "$name missing beside wireguard.exe" }
+            $sig = Get-AuthenticodeSignature $file
+            if ($sig.Status -ne "Valid") { throw "$name signature not Valid: $($sig.Status)" }
+            Copy-Item $file "service-publish/wireguard/$name" -Force
+          }
+          Write-Host "Bundled official WireGuard $version wireguard.exe + wg.exe (hash+signature verified)."
+
       - name: Decode app icon
         run: node scripts/decode-icon.cjs
 
