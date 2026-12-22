@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, nativeImage } = require("electron");
 const net = require("node:net");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -118,6 +118,69 @@ ipcMain.handle("wicked:probe", async (event, host, port) => {
 });
 
 
+// Tray + notifications: OFF by default, created only when the renderer
+// reports the user turned the toggle on. Every step is guarded — a missing
+// icon or unsupported platform returns an honest error, never a crash.
+let tray = null;
+let notificationsEnabled = false;
+function trayIcon() {
+  const fs = require("node:fs");
+  for (const candidate of [
+    path.join(__dirname, "../build/icon.ico"),
+    path.join(__dirname, "../public/favicon.svg"),
+  ]) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const img = nativeImage.createFromPath(candidate);
+        if (!img.isEmpty()) return img;
+      }
+    } catch { /* try next */ }
+  }
+  return null;
+}
+ipcMain.handle("wicked:set-tray", async (event, enabled) => {
+  assertTrustedFrame(event);
+  if (typeof enabled !== "boolean") return { ok: false, error: "INVALID_VALUE" };
+  try {
+    if (!enabled) { tray?.destroy(); tray = null; return { ok: true }; }
+    if (tray) return { ok: true };
+    const icon = trayIcon();
+    if (!icon) return { ok: false, error: "TRAY_ICON_UNAVAILABLE" };
+    tray = new Tray(icon);
+    tray.setToolTip("WICKED VPN");
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: "Show WICKED VPN", click: () => { mainWindow?.show(); mainWindow?.focus(); } },
+      { type: "separator" },
+      { label: "Quit", click: () => app.quit() },
+    ]));
+    tray.on("click", () => {
+      if (!mainWindow) return;
+      mainWindow.isVisible() ? mainWindow.hide() : (mainWindow.show(), mainWindow.focus());
+    });
+    return { ok: true };
+  } catch { tray = null; return { ok: false, error: "TRAY_UNAVAILABLE" }; }
+});
+ipcMain.handle("wicked:set-notifications", async (event, enabled) => {
+  assertTrustedFrame(event);
+  if (typeof enabled !== "boolean") return { ok: false, error: "INVALID_VALUE" };
+  notificationsEnabled = enabled;
+  if (enabled && !Notification.isSupported())
+    return { ok: false, error: "NOTIFICATIONS_UNSUPPORTED" };
+  return { ok: true };
+});
+ipcMain.handle("wicked:notify", async (event, title, body) => {
+  assertTrustedFrame(event);
+  if (!notificationsEnabled) return { ok: false, error: "NOTIFICATIONS_OFF" };
+  if (typeof title !== "string" || typeof body !== "string" ||
+      title.length > 80 || body.length > 240)
+    return { ok: false, error: "INVALID_VALUE" };
+  try {
+    if (!Notification.isSupported()) return { ok: false, error: "NOTIFICATIONS_UNSUPPORTED" };
+    new Notification({ title, body }).show();
+    return { ok: true };
+  } catch { return { ok: false, error: "NOTIFICATION_FAILED" }; }
+});
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1440,
@@ -164,4 +227,4 @@ if (!gotSingleInstanceLock) {
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
 }
-app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+app.on("window-all-closed", () => { if (process.platform !== "darwin" && !tray) app.quit(); });

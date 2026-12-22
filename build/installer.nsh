@@ -1,0 +1,76 @@
+; WICKED VPN - NSIS installer hooks (electron-builder "nsis.include").
+;
+; What this does:
+;   Install:   registers the bundled Wicked Core Windows service
+;              (resources\service\Wicked.Core.exe) by running the bundled
+;              resources\scripts\install-service.ps1, then starts it.
+;   Uninstall: stops + removes that service registration BEFORE files are
+;              deleted, via resources\scripts\uninstall-service.ps1, with an
+;              sc.exe fallback if the script is missing.
+;
+; Honest limits:
+;   - If the service binary or script is not bundled (placeholder build),
+;     install still completes but shows a warning and the app will report
+;     SERVICE UNAVAILABLE. It never pretends the service was installed.
+;   - install-service.ps1 defaults the allowed-client SID to the account
+;     running the installer. Under a per-machine elevated install that may
+;     be an admin account rather than the everyday desktop user; if the app
+;     cannot reach the service, re-run install-service.ps1 elevated with
+;     -AllowedClientSid set to the desktop user's SID. (Known limitation,
+;     documented in docs/CI_WINDOWS_BUILD.md.)
+;   - No VPN credential/access key is created or written here. Without a
+;     provisioned credential the service runs but cannot open a tunnel,
+;     and it must say so honestly instead of faking a connection.
+;   - This installer is unsigned until a code-signing certificate exists;
+;     Windows SmartScreen warnings are expected. See docs/DIRECTORY_SIGNING.md.
+
+!macro customInstall
+  DetailPrint "Installing Wicked Core service..."
+  IfFileExists "$INSTDIR\resources\service\Wicked.Core.exe" 0 wickedServiceMissing
+  IfFileExists "$INSTDIR\resources\scripts\install-service.ps1" 0 wickedServiceMissing
+
+  nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\resources\scripts\install-service.ps1" -ServiceExePath "$INSTDIR\resources\service\Wicked.Core.exe"'
+  Pop $0
+  StrCmp $0 "0" wickedServiceInstalled
+  MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK "WICKED VPN was installed, but the Wicked Core service could not be registered (exit code $0). The app will report SERVICE UNAVAILABLE until the service is installed. You can retry by running resources\scripts\install-service.ps1 from an elevated PowerShell."
+  Goto wickedServiceDone
+
+  wickedServiceInstalled:
+  DetailPrint "Starting Wicked Core service..."
+  nsExec::ExecToLog 'sc.exe start WickedCore'
+  Pop $0
+  ; 0 = started, 1056 = already running. Anything else is a warning, not a
+  ; failed install: the service is registered for automatic start on boot.
+  StrCmp $0 "0" wickedServiceDone
+  StrCmp $0 "1056" wickedServiceDone
+  MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK "The Wicked Core service was registered but could not be started now (sc.exe exit code $0). It is set to start automatically on boot; the app will report SERVICE UNAVAILABLE until it is running."
+  Goto wickedServiceDone
+
+  wickedServiceMissing:
+  MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK "This build does not bundle the Wicked Core service binary, so no service was installed. The app will honestly report SERVICE UNAVAILABLE. Use a full CI build (WickedVpn-Setup) for the ready-to-run installer."
+
+  wickedServiceDone:
+!macroend
+
+!macro customUnInstall
+  DetailPrint "Removing Wicked Core service..."
+  IfFileExists "$INSTDIR\resources\scripts\uninstall-service.ps1" wickedUninstallScript wickedUninstallFallback
+
+  wickedUninstallScript:
+  nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\resources\scripts\uninstall-service.ps1"'
+  Pop $0
+  StrCmp $0 "0" wickedUninstallDone
+  DetailPrint "uninstall-service.ps1 failed (exit code $0); falling back to sc.exe."
+  Goto wickedUninstallFallback
+
+  wickedUninstallFallback:
+  ; Stop first (ignore failure: service may already be stopped/absent),
+  ; then delete the registration so no orphaned service points at
+  ; deleted files.
+  nsExec::ExecToLog 'sc.exe stop WickedCore'
+  Pop $0
+  nsExec::ExecToLog 'sc.exe delete WickedCore'
+  Pop $0
+
+  wickedUninstallDone:
+!macroend

@@ -13,3 +13,13 @@ fake one honestly. Two legitimate routes:
    contract, per-GB cost, acceptable-use limits. Never scrape/abuse free
    residential proxies; that is other people's connections without consent.
 Until one exists, the app labels residential entries SAMPLE.
+
+## Operator mode design + scaffold (added, still not built)
+Full design: `docs/RESIDENTIAL_NODE_OPERATOR.md` — consent flow, bandwidth/
+data/hour caps **OFF by default**, exit-category allowlist, abuse controls,
+and an honest per-GB earnings model (no earnings claims before real revenue).
+Scaffold in this folder:
+- `config.example.json` — operator config with safe defaults (mode OFF).
+- `validate-config.mjs` — dependency-free validator; refuses to enable
+  operator mode without completed consent, bounded caps, and v1 hard blocks
+  (mail ports, scanning patterns). Run: `node validate-config.mjs`.

@@ -1,0 +1,164 @@
+# ============================================================================
+# JOHN - THIS FILE NEEDS ONE MANUAL STEP FROM YOU.
+#
+# Muse cannot push GitHub Actions workflow files (GitHub blocks that for
+# Muse's connection), so this workflow lives in ci/ where Muse CAN put it.
+# To turn it on, copy this whole file into:
+#
+#     .github/workflows/windows-build.yml
+#
+# Easiest way: on GitHub, open this repo -> "Add file" -> "Create new file"
+# -> name it  .github/workflows/windows-build.yml  -> paste this entire
+# file -> Commit. After that, every push to main (and the "Run workflow"
+# button under the Actions tab) builds the ready-to-run Windows EXEs and
+# uploads them as a downloadable artifact named "WickedVpn-Setup".
+# Full explanation: docs/CI_WINDOWS_BUILD.md
+# ============================================================================
+#
+# What it builds (version comes from package.json, currently 0.2.0):
+#   release/WickedVpn-Setup-0.2.0.exe     NSIS installer (per-machine,
+#                                         registers + starts Wicked Core
+#                                         service via build/installer.nsh)
+#   release/WickedVpn-Portable-0.2.0.exe  portable EXE, no install
+#                                         (UI only - it does NOT register
+#                                         the service, by design)
+#
+# Honest status: the installer bundles the real Wicked Core service
+# (self-contained publish, no separate .NET install needed) and the
+# official signed WinTun driver DLL. It is NOT code-signed yet (no
+# certificate), so Windows SmartScreen will warn on first run. A working
+# tunnel still needs a provisioned server credential - without one the
+# app/service must report that honestly, not fake a connection.
+
+name: Wicked VPN Windows Build
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-build:
+    name: Build NSIS installer + portable EXE
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # No code-signing certificate exists yet. Stop electron-builder from
+      # hunting for one; the EXEs are honestly unsigned (see header).
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up .NET (matches service/Wicked.Core target framework)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Install dependencies (exact lockfile)
+        run: npm ci
+
+      - name: Build UI + run desktop tests
+        run: |
+          npm run build
+          npm run test:desktop
+
+      - name: Publish Wicked Core service (self-contained, ready-to-run)
+        shell: pwsh
+        run: |
+          # Self-contained so John's PC needs no separate .NET runtime install.
+          dotnet publish service/Wicked.Core/Wicked.Core.csproj `
+            -c Release -r win-x64 --self-contained true -o service-publish
+          if (-not (Test-Path "service-publish/Wicked.Core.exe")) {
+            throw "Wicked.Core.exe missing after publish - refusing to ship a placeholder installer."
+          }
+          Get-ChildItem service-publish | Select-Object Name, Length
+
+      - name: Fetch official signed WinTun driver (pinned version + SHA-256)
+        shell: pwsh
+        run: |
+          $version = "0.14.1"
+          $expectedSha256 = "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51"
+          $zip = Join-Path $env:RUNNER_TEMP "wintun-$version.zip"
+          Invoke-WebRequest -Uri "https://www.wintun.net/builds/wintun-$version.zip" -OutFile $zip
+          $actual = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ($actual -ne $expectedSha256) {
+            throw "WinTun zip SHA-256 mismatch: got $actual, expected $expectedSha256. Refusing to bundle an unverified driver."
+          }
+          $extract = Join-Path $env:RUNNER_TEMP "wintun-extract"
+          Expand-Archive -Path $zip -DestinationPath $extract -Force
+          $dll = Join-Path $extract "wintun/bin/amd64/wintun.dll"
+          if (-not (Test-Path $dll)) { throw "wintun.dll (amd64) not found in official zip." }
+          $sig = Get-AuthenticodeSignature $dll
+          if ($sig.Status -ne "Valid") {
+            throw "wintun.dll Authenticode signature is not Valid (status: $($sig.Status)). Refusing to bundle it."
+          }
+          # resources/wintun (electron-builder extraResources) AND beside the
+          # service exe, where Windows DLL loading actually looks first.
+          Copy-Item $dll "wintun/wintun.dll" -Force
+          Copy-Item $dll "service-publish/wintun.dll" -Force
+          $license = Join-Path $extract "wintun/LICENSE.txt"
+          if (Test-Path $license) { Copy-Item $license "wintun/LICENSE.txt" -Force }
+          Write-Host "WinTun $version verified (SHA-256 + signature) and bundled."
+
+      - name: Decode app icon
+        run: node scripts/decode-icon.cjs
+
+      - name: Build NSIS installer + portable EXE (no publishing)
+        run: npx electron-builder --win nsis portable --publish never
+
+      - name: Verify artifacts + write checksums
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $setup = "release/WickedVpn-Setup-$version.exe"
+          $portable = "release/WickedVpn-Portable-$version.exe"
+          foreach ($f in @($setup, $portable)) {
+            if (-not (Test-Path $f)) {
+              Get-ChildItem release -Recurse | Select-Object FullName, Length
+              throw "Expected artifact missing: $f"
+            }
+          }
+          $lines = foreach ($f in @($setup, $portable)) {
+            $hash = (Get-FileHash -Algorithm SHA256 $f).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path $f -Leaf)"
+          }
+          $lines | Set-Content "release/SHA256SUMS.txt" -Encoding ascii
+          $lines | ForEach-Object { Write-Host $_ }
+          @(
+            "## WickedVpn-Setup $version"
+            ""
+            "- **WickedVpn-Setup-$version.exe** - NSIS installer, registers + starts the Wicked Core service."
+            "- **WickedVpn-Portable-$version.exe** - portable, no install, does not register the service."
+            "- Unsigned build: Windows SmartScreen will warn (no code-signing certificate yet)."
+            "- Bundles self-contained Wicked Core service + official signed WinTun 0.14.1."
+            "- A live tunnel still needs a provisioned server credential; without one the app reports that honestly."
+            ""
+            '```'
+            ($lines -join "`n")
+            '```'
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+      - name: Upload ready-to-run EXEs
+        uses: actions/upload-artifact@v4
+        with:
+          name: WickedVpn-Setup
+          path: |
+            release/WickedVpn-Setup-*.exe
+            release/WickedVpn-Portable-*.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

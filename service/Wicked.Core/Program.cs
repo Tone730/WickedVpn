@@ -52,6 +52,13 @@ if (args.Length != 0)
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddWindowsService(options => options.ServiceName = "Wicked Core");
 builder.Services.AddSingleton<IAccessKeyProvider, DpapiAccessKeyProvider>();
+// WFP kill switch + WireGuard adapter exist but are gated off and unproven
+// on Windows (EngineFeatureFlags.KillSwitchEnforcementAvailable stays
+// false). The registered IVpnEngine remains VpnHood; switching the default
+// engine to WireGuardTunnelEngine is a deliberate future change made only
+// with Windows kill-switch/tunnel test evidence.
+builder.Services.AddSingleton<IKillSwitch, WfpKillSwitch>();
+builder.Services.AddSingleton<WireGuardTunnelEngine>();
 builder.Services.AddSingleton<IVpnEngine, VpnHoodEngine>();
 builder.Services.AddHostedService<WickedPipeServer>();
 await builder.Build().RunAsync();
