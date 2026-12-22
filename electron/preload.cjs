@@ -9,5 +9,9 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   // main process re-checks the enabled flag before showing anything.
   setTray: (enabled) => ipcRenderer.invoke("wicked:set-tray", enabled === true),
   setNotifications: (enabled) => ipcRenderer.invoke("wicked:set-notifications", enabled === true),
-  notify: (title, body) => ipcRenderer.invoke("wicked:notify", String(title ?? ""), String(body ?? ""))
+  notify: (title, body) => ipcRenderer.invoke("wicked:notify", String(title ?? ""), String(body ?? "")),
+  // One-click home server: config text (contains private key) goes only to
+  // the local service over the ACL'd pipe; service validates + gates it.
+  homeStart: (serverConf) => ipcRenderer.invoke("wicked:home-start", String(serverConf ?? "")),
+  homeStop: () => ipcRenderer.invoke("wicked:home-stop")
 }));

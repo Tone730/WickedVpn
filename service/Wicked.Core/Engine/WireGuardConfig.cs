@@ -208,6 +208,86 @@ public static class WireGuardConfig
             endpointHost, endpointPort, hasIpv4DefaultRoute, hasIpv6DefaultRoute, peerCount);
     }
 
+    /// <summary>
+    /// Home-server variant: [Interface] needs PrivateKey/Address/ListenPort;
+    /// peers need PublicKey + host-route AllowedIPs, no Endpoint (clients
+    /// dial in). Same allowlist: script hooks and unknown keys fail closed.
+    /// Returns (listenPort, peerCount); never copies keys out.
+    /// </summary>
+    public static (ushort ListenPort, int PeerCount) ParseAndValidateServer(string configText)
+    {
+        ArgumentNullException.ThrowIfNull(configText);
+        if (configText.Length is 0 or > MaxConfigCharacters)
+            throw Invalid("config size is outside the supported range");
+        foreach (var character in configText)
+            if (char.IsControl(character) && character is not ('\r' or '\n' or '\t'))
+                throw Invalid("config contains a control character");
+        string? section = null;
+        var interfaceCount = 0; var peerCount = 0;
+        var interfaceKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var peerKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hasPrivateKey = false; var hasAddress = false; ushort listenPort = 0;
+        var peersWithPublicKey = 0; var peersWithAllowedIps = 0;
+        foreach (var rawLine in configText.Split('\n'))
+        {
+            var line = StripComment(rawLine).Trim();
+            if (line.Length == 0) continue;
+            if (line.StartsWith('['))
+            {
+                if (!line.EndsWith(']') || line.Length < 3) throw Invalid("malformed section header");
+                var name = line[1..^1].Trim();
+                if (string.Equals(name, "Interface", StringComparison.OrdinalIgnoreCase))
+                { if (++interfaceCount > 1) throw Invalid("more than one [Interface] section"); section = "Interface"; }
+                else if (string.Equals(name, "Peer", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (peerCount > 0 && (peersWithPublicKey != peerCount || peersWithAllowedIps != peerCount))
+                        throw Invalid("a [Peer] section is missing PublicKey or AllowedIPs");
+                    if (++peerCount > 50) throw Invalid("too many [Peer] sections");
+                    peerKeys.Clear(); section = "Peer";
+                }
+                else throw Invalid("unknown section");
+                continue;
+            }
+            if (section is null) throw Invalid("key outside any section");
+            var separator = line.IndexOf('=');
+            if (separator <= 0) throw Invalid("malformed key/value line");
+            var key = line[..separator].Trim(); var value = line[(separator + 1)..].Trim();
+            if (key.Length == 0 || value.Length == 0) throw Invalid("empty key or value");
+            var allowed = section == "Interface"
+                ? new[] { "PrivateKey", "Address", "ListenPort", "MTU" }
+                : new[] { "PublicKey", "PresharedKey", "AllowedIPs" };
+            if (!allowed.Contains(key, StringComparer.OrdinalIgnoreCase))
+                throw Invalid($"key '{key}' is not allowed in home-server [{section}]");
+            if (!(section == "Interface" ? interfaceKeys : peerKeys).Add(key))
+                throw Invalid($"duplicate key '{key}'");
+            switch (key.ToLowerInvariant())
+            {
+                case "privatekey": ValidateWireGuardKey(value, "PrivateKey"); hasPrivateKey = true; break;
+                case "publickey": ValidateWireGuardKey(value, "PublicKey"); peersWithPublicKey++; break;
+                case "presharedkey": ValidateWireGuardKey(value, "PresharedKey"); break;
+                case "address": foreach (var i in SplitList(value)) ValidateCidr(i, "Address"); hasAddress = true; break;
+                case "allowedips":
+                    foreach (var i in SplitList(value))
+                    {
+                        var (_, prefix) = ValidateCidr(i, "AllowedIPs");
+                        if (prefix != 32) throw Invalid("home-server peer AllowedIPs must be a /32 host route");
+                    }
+                    peersWithAllowedIps++; break;
+                case "listenport":
+                    if (!ushort.TryParse(value, out listenPort) || listenPort == 0) throw Invalid("ListenPort is invalid");
+                    break;
+                case "mtu":
+                    if (!ushort.TryParse(value, out var mtu) || mtu is < 576 or > 9000) throw Invalid("MTU is outside the supported range");
+                    break;
+            }
+        }
+        if (interfaceCount != 1 || !hasPrivateKey || !hasAddress || listenPort == 0)
+            throw Invalid("home-server [Interface] must contain PrivateKey, Address and ListenPort");
+        if (peerCount == 0 || peersWithPublicKey != peerCount || peersWithAllowedIps != peerCount)
+            throw Invalid("every home-server [Peer] must contain PublicKey and AllowedIPs");
+        return (listenPort, peerCount);
+    }
+
     private static string StripComment(string line)
     {
         // WireGuard configs use '#' comments; base64 keys never contain '#'.
