@@ -32,7 +32,7 @@
   nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\resources\scripts\install-service.ps1" -ServiceExePath "$INSTDIR\resources\service\Wicked.Core.exe"'
   Pop $0
   StrCmp $0 "0" wickedServiceInstalled
-  MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK "WICKED VPN was installed, but the Wicked Core service could not be registered (exit code $0). The app will report SERVICE UNAVAILABLE until the service is installed. You can retry by running resources\scripts\install-service.ps1 from an elevated PowerShell."
+  MessageBox MB_OK|MB_ICONEXCLAMATION "WICKED VPN was installed, but the Wicked Core service could not be registered (exit code $0). The app will report SERVICE UNAVAILABLE until the service is installed. You can retry by running resources\scripts\install-service.ps1 from an elevated PowerShell." /SD IDOK
   Goto wickedServiceDone
 
   wickedServiceInstalled:
@@ -43,11 +43,11 @@
   ; failed install: the service is registered for automatic start on boot.
   StrCmp $0 "0" wickedServiceDone
   StrCmp $0 "1056" wickedServiceDone
-  MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK "The Wicked Core service was registered but could not be started now (sc.exe exit code $0). It is set to start automatically on boot; the app will report SERVICE UNAVAILABLE until it is running."
+  MessageBox MB_OK|MB_ICONEXCLAMATION "The Wicked Core service was registered but could not be started now (sc.exe exit code $0). It is set to start automatically on boot; the app will report SERVICE UNAVAILABLE until it is running." /SD IDOK
   Goto wickedServiceDone
 
   wickedServiceMissing:
-  MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK "This build does not bundle the Wicked Core service binary, so no service was installed. The app will honestly report SERVICE UNAVAILABLE. Use a full CI build (WickedVpn-Setup) for the ready-to-run installer."
+  MessageBox MB_OK|MB_ICONEXCLAMATION "This build does not bundle the Wicked Core service binary, so no service was installed. The app will honestly report SERVICE UNAVAILABLE. Use a full CI build (WickedVpn-Setup) for the ready-to-run installer." /SD IDOK
 
   wickedServiceDone:
 !macroend
