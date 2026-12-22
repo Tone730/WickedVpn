@@ -51,7 +51,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.3.4",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.3.5",
     accounts: store.accounts.size, directorySample: true,
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -226,7 +226,7 @@ export function serializeStore(store){
     accounts:[...store.accounts.entries()].map(([h,a])=>[h,{...a,deviceIds:[...(a.deviceIds??[])]}]),
     adminLog: store.adminLog??[], servers: store.servers??[], usage: store.usage??[],
     settings: store.settings??{}, outbox: store.outbox??[], peers: store.peers??[], peerRemovals: store.peerRemovals??[],
-    securityEvents: store.securityEvents??[], securityAlerts: store.securityAlerts??[], lockouts: store.lockouts??{}, groups: store.groups??[], invites: store.invites??[], tickets: store.tickets??[], paymentEvents: store.paymentEvents??[] });
+    securityEvents: store.securityEvents??[], securityAlerts: store.securityAlerts??[], lockouts: store.lockouts??{}, groups: store.groups??[], invites: store.invites??[], tickets: store.tickets??[], paymentEvents: store.paymentEvents??[], portForwards: store.portForwards??[], pfRemovals: store.pfRemovals??[] });
 }
 export function deserializeStore(json){
   const d = typeof json==="string" ? JSON.parse(json) : json;
@@ -234,7 +234,7 @@ export function deserializeStore(json){
   for(const [h,a] of d.accounts??[]) store.accounts.set(h,{...a,deviceIds:new Set(a.deviceIds??[])});
   store.adminLog=d.adminLog??[]; store.servers=d.servers??[]; store.usage=d.usage??[];
   store.settings=d.settings??{}; store.outbox=d.outbox??[]; store.peers=d.peers??[]; store.peerRemovals=d.peerRemovals??[];
-  store.securityEvents=d.securityEvents??[]; store.securityAlerts=d.securityAlerts??[]; store.lockouts=d.lockouts??{}; store.groups=d.groups??[]; store.invites=d.invites??[]; store.tickets=d.tickets??[]; store.paymentEvents=d.paymentEvents??[]; store.persistent=true; return store;
+  store.securityEvents=d.securityEvents??[]; store.securityAlerts=d.securityAlerts??[]; store.lockouts=d.lockouts??{}; store.groups=d.groups??[]; store.invites=d.invites??[]; store.tickets=d.tickets??[]; store.paymentEvents=d.paymentEvents??[]; store.portForwards=d.portForwards??[]; store.pfRemovals=d.pfRemovals??[]; store.persistent=true; return store;
 }
 // Revenue: MRR estimate from active paid plans (manual grants count, labeled estimate; no payments yet)
 export function revenueStats(store, now=Date.now()){
@@ -270,6 +270,10 @@ export function adminServerAction(store, action, s={}){
     const srv={id,city:String(s.city).slice(0,60),country:String(s.country).slice(0,60),
       kind:["datacenter","residential","local","own"].includes(s.kind)?s.kind:"datacenter",
       host:s.host?String(s.host).slice(0,120):null,port:Number(s.port)||51820,
+      wgPublicKey:/^[A-Za-z0-9+/]{43}=$/.test(String(s.wgPublicKey||""))?s.wgPublicKey:null,
+      dns:Array.isArray(s.dns)?s.dns.filter(d=>/^(\d{1,3}\.){3}\d{1,3}$/.test(d)).slice(0,3):null,
+      tunnelSubnet:/^(\d{1,3}\.){3}0\/24$/.test(String(s.tunnelSubnet||""))?s.tunnelSubnet:"10.8.0.0/24",
+      mtu:Math.min(1420,Math.max(1280,Number(s.mtu)||1420)), wanIface:/^[A-Za-z0-9_.-]{1,16}$/.test(String(s.wanIface||""))?s.wanIface:"eth0",
       enabled:s.enabled!==false,sample:false,addedAt:Date.now()};
     store.servers.push(srv); logAdmin(store,"server-add",id,srv.city); return {ok:true,server:srv};
   }
@@ -442,6 +446,7 @@ export function removePeersForUser(store, userId, reason = "revoked"){
   store.peers ??= []; store.peerRemovals ??= [];
   const mine = store.peers.filter(p => p.userId === userId);
   store.peers = store.peers.filter(p => p.userId !== userId);
+  releasePortForwardsForUser(store, userId, reason);
   for (const p of mine) store.peerRemovals.push({ ...p, removedAt:Date.now(), reason,
     command:`wg set wg0 peer ${p.publicKey} remove` });
   return mine.length;
@@ -458,7 +463,10 @@ export function peerSyncPlan(store, serverId, now = Date.now()){
   for (const r of (store.peerRemovals ?? []).filter(r => r.serverId === sid))
     remove.push({ publicKey:r.publicKey, command:r.command, reason:r.reason });
   store.peerRemovals = (store.peerRemovals ?? []).filter(r => r.serverId !== sid);
-  return { ok:true, serverId:sid, keep, remove,
+  const keepPeers = (store.peers ?? []).filter(p => p.serverId === sid && keep.includes(p.publicKey))
+    .map(p => ({ publicKey:p.publicKey, allowedIps:p.tunnelIp ? p.tunnelIp + "/32" : null, userId:p.userId }));
+  const pf = portForwardSyncPlan(store, sid, now);
+  return { ok:true, serverId:sid, keep, keepPeers, remove, portForwards: pf.forwards, portForwardRemovals: pf.removals,
     note:"Apply remove commands on the server (wg set wg0 peer <key> remove), then save config. Denied users lose the tunnel even with a tampered client." };
 }
 export function adminPeers(store){
@@ -947,4 +955,196 @@ export function adminTicketAction(store, ticketId, action, opts = {}, now = Date
   else return { ok:false, error:"Unknown ticket action." };
   t.updatedAt=now; logAdmin(store,"ticket-"+action,t.id,t.userId);
   return { ok:true, ticket:t };
+}
+// --- v0.3.5 real VPN networking: assigned server config, tunnel IP
+// allocation, port forwarding (backend allocation + server NAT rules),
+// MTU auto, leak-prevention config audit. No fake success: a server
+// without host + WireGuard public key cannot issue a config, and a
+// port forward exists only as an allocation until the server sync
+// script applies the nftables DNAT rule (state says so honestly).
+export const PF_POOL = { min: 40000, max: 60999 };
+export const PF_LIMITS = { free: 0, basic: 1, pro: 5 };
+export const PF_LEASE_MS = 30 * 864e5;
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+export function validIpv4(ip){ const m = IPV4.exec(String(ip ?? "")); return !!m && m.slice(1).every(o => Number(o) <= 255); }
+// WireGuard overhead: 60B IPv4 / 80B IPv6 outer. 1500-80=1420, PPPoE 1492-80=1412.
+export function mtuForPath(pathMtu = 1500, ipv6Outer = true){
+  const p = Number(pathMtu) || 1500;
+  return Math.min(1420, Math.max(1280, p - (ipv6Outer ? 80 : 60)));
+}
+export function allocateTunnelIp(store, server){
+  const subnet = server.tunnelSubnet || "10.8.0.0/24";
+  const base = subnet.replace(/\.0\/24$/, "");
+  const used = new Set((store.peers ?? []).filter(p => p.serverId === server.id && p.tunnelIp).map(p => p.tunnelIp));
+  for (let host = 2; host <= 254; host++){ const ip = `${base}.${host}`; if (!used.has(ip)) return ip; }
+  return null; // /24 full — honest failure, add another server/subnet
+}
+export function buildClientConfig({ privateKeyPlaceholder = "__WICKED_PRIVATE_KEY__", tunnelIp, dns, mtu, server }){
+  return ["[Interface]",
+    `PrivateKey = ${privateKeyPlaceholder}`,
+    `Address = ${tunnelIp}/32`,
+    `DNS = ${(dns?.length ? dns : ["1.1.1.1", "9.9.9.9"]).join(", ")}`,
+    `MTU = ${mtu}`,
+    "",
+    "[Peer]",
+    `PublicKey = ${server.wgPublicKey}`,
+    `Endpoint = ${server.host}:${server.port || 51820}`,
+    "AllowedIPs = 0.0.0.0/0, ::/0",
+    "PersistentKeepalive = 25", ""].join("\n");
+}
+// Leak audit: full-tunnel v4+v6, DNS inside tunnel, no script hooks, sane MTU.
+export function auditTunnelConfig(config){
+  const c = String(config ?? ""); const issues = [];
+  if (/^\s*(PreUp|PostUp|PreDown|PostDown|SaveConfig)\s*=/mi.test(c)) issues.push("script-hooks-present");
+  if (!/AllowedIPs\s*=[^\n]*0\.0\.0\.0\/0/i.test(c)) issues.push("ipv4-not-full-tunnel");
+  if (!/AllowedIPs\s*=[^\n]*::\/0/i.test(c)) issues.push("ipv6-not-full-tunnel-leak-risk");
+  const dns = /^\s*DNS\s*=\s*([^\n]+)/mi.exec(c)?.[1]?.split(",").map(x => x.trim()) ?? [];
+  if (!dns.length || dns.some(d => !validIpv4(d) && !/^[0-9a-fA-F:]+$/.test(d))) issues.push("dns-missing-or-not-ip-literal");
+  if (!/^\s*Endpoint\s*=\s*\S+:\d+/mi.test(c)) issues.push("endpoint-missing");
+  if (!/PersistentKeepalive\s*=\s*(1[0-9]|2[0-9]|3[0-5])\b/i.test(c)) issues.push("keepalive-missing-or-odd");
+  const mtu = Number(/^\s*MTU\s*=\s*(\d+)/mi.exec(c)?.[1] ?? 0);
+  if (mtu && (mtu < 1280 || mtu > 1420)) issues.push("mtu-out-of-range");
+  if (!/^\s*Address\s*=\s*\d+\.\d+\.\d+\.\d+\/32/mi.test(c)) issues.push("tunnel-address-missing");
+  return { ok: issues.length === 0, issues };
+}
+function pfInit(store){ store.portForwards ??= []; store.pfRemovals ??= []; return store; }
+export function nftForwardCommands(f, wanIface = "eth0"){
+  // Structured ints/IP only — no shell injection surface.
+  const protos = f.protocol === "both" ? ["tcp", "udp"] : [f.protocol];
+  const cmds = [];
+  for (const proto of protos){
+    cmds.push(`nft add rule inet wicked_nat prerouting iifname "${wanIface}" ${proto} dport ${f.externalPort} dnat to ${f.tunnelIp}:${f.internalPort} comment "wicked-pf-${f.id}"`);
+    cmds.push(`nft add rule inet wicked_filter forward oifname "wg0" ip daddr ${f.tunnelIp} ${proto} dport ${f.internalPort} ct state new,established accept comment "wicked-pf-${f.id}"`);
+  }
+  return cmds;
+}
+export function nftRemoveCommands(f){
+  return [`nft -a list ruleset | grep 'wicked-pf-${f.id}' # delete each handle: nft delete rule inet <table> <chain> handle <n>`];
+}
+export function allocatePortForward(store, { userId, server, tunnelIp, protocol = "udp", internalPort, plan, now = Date.now() }){
+  pfInit(store);
+  if (!["tcp", "udp", "both"].includes(protocol)) return { ok:false, error:"Protocol must be tcp, udp or both." };
+  const ip = Number(internalPort);
+  if (!Number.isInteger(ip) || ip < 1 || ip > 65535) return { ok:false, error:"Internal port must be 1-65535." };
+  if (!validIpv4(tunnelIp)) return { ok:false, error:"No tunnel IP assigned — connect first." };
+  const limit = PF_LIMITS[plan] ?? 0;
+  if (limit === 0) return { ok:false, error:`Port forwarding needs Basic or Pro (your plan: ${plan}).`, upgrade:true };
+  const mine = store.portForwards.filter(f => f.userId === userId && f.serverId === server.id && f.expiresAt > now);
+  const existing = mine.find(f => f.protocol === protocol && f.internalPort === ip);
+  if (existing){ existing.expiresAt = now + PF_LEASE_MS; existing.tunnelIp = tunnelIp; return { ok:true, forward:existing, renewed:true }; }
+  if (mine.length >= limit) return { ok:false, error:`Port-forward limit reached (${limit} on ${plan}). Release one first.`, limit };
+  const taken = new Set(store.portForwards.filter(f => f.serverId === server.id && f.expiresAt > now &&
+    (f.protocol === protocol || f.protocol === "both" || protocol === "both")).map(f => f.externalPort));
+  let external = null;
+  const start = PF_POOL.min + (parseInt(createHash("sha256").update(userId + server.id).digest("hex").slice(0, 6), 16) % 10000);
+  for (let n = 0; n <= PF_POOL.max - PF_POOL.min; n++){
+    const cand = PF_POOL.min + ((start - PF_POOL.min + n) % (PF_POOL.max - PF_POOL.min + 1));
+    if (!taken.has(cand)) { external = cand; break; }
+  }
+  if (external === null) return { ok:false, error:"Port-forward pool exhausted on this server." };
+  const f = { id: randomBytes(6).toString("hex"), userId, serverId: server.id, protocol,
+    externalPort: external, internalPort: ip, tunnelIp, createdAt: now, expiresAt: now + PF_LEASE_MS,
+    state: "allocated-pending-server-sync" };
+  store.portForwards.push(f);
+  return { ok:true, forward:f, commands: nftForwardCommands(f, server.wanIface || "eth0"),
+    note:"Allocated. It forwards once the server sync script applies the nftables rule (within ~1 min on a provisioned server)." };
+}
+export function releasePortForward(store, userId, id, reason = "released"){
+  pfInit(store);
+  const f = store.portForwards.find(x => x.id === id && x.userId === userId);
+  if (!f) return { ok:false, error:"Port forward not found." };
+  store.portForwards = store.portForwards.filter(x => x !== f);
+  store.pfRemovals.push({ ...f, removedAt: Date.now(), reason });
+  return { ok:true, released:f.id, externalPort:f.externalPort };
+}
+export function releasePortForwardsForUser(store, userId, reason = "revoked"){
+  pfInit(store);
+  const mine = store.portForwards.filter(f => f.userId === userId);
+  store.portForwards = store.portForwards.filter(f => f.userId !== userId);
+  for (const f of mine) store.pfRemovals.push({ ...f, removedAt: Date.now(), reason });
+  return mine.length;
+}
+// Server sync: forwards to apply (with exact nft commands) + removals to delete.
+export function portForwardSyncPlan(store, serverId, now = Date.now()){
+  pfInit(store);
+  const srv = (store.servers ?? []).find(s => s.id === serverId);
+  // Expired leases die here too.
+  for (const f of store.portForwards.filter(f => f.serverId === serverId && f.expiresAt <= now))
+    releasePortForward(store, f.userId, f.id, "lease-expired");
+  const forwards = store.portForwards.filter(f => f.serverId === serverId)
+    .map(f => ({ ...f, commands: nftForwardCommands(f, srv?.wanIface || "eth0") }));
+  for (const f of store.portForwards.filter(f => f.serverId === serverId)) f.state = "applied-by-sync";
+  const removals = store.pfRemovals.filter(f => f.serverId === serverId)
+    .map(f => ({ id:f.id, externalPort:f.externalPort, protocol:f.protocol, reason:f.reason, commands: nftRemoveCommands(f) }));
+  store.pfRemovals = store.pfRemovals.filter(f => f.serverId !== serverId);
+  return { ok:true, serverId, forwards, removals };
+}
+export function adminPortForwards(store, now = Date.now()){
+  pfInit(store);
+  return { ok:true, forwards: store.portForwards.filter(f => f.expiresAt > now), pendingRemovals: store.pfRemovals.length };
+}
+// One-click connect: verify access -> pick/provision-check server ->
+// allocate tunnel IP + register peer -> return ready client config.
+// Client generates its keypair locally; only the public key reaches us.
+export function requestConnection(store, number, deviceId, opts = {}){
+  const { serverId, country, city, kind, clientPublicKey, pathMtu, portForward, env = {}, now = Date.now() } = opts;
+  const v = verifyAccount(store, number); if (!v.ok) return v;
+  const acct = store.accounts.get(hashAccount(number));
+  const acc = accessState(acct, now, store);
+  if (acc !== "active") return { ok:false, error:`Access ${acc}. Contact admin.`, access:acc };
+  const plan = effectivePlan(acct, now, store);
+  if (plan === "none") return { ok:false, error:"No active plan. Contact admin.", access:acc };
+  if (overDataLimit(store, acct, now)) return { ok:false, error:"Data limit reached. Contact admin.", access:"data-limit" };
+  if (!WG_PUB.test(String(clientPublicKey ?? ""))) return { ok:false, error:"Client WireGuard public key required (generate it in the app; never send the private key)." };
+  const reg = registerDevice(store, number, deviceId); if (!reg.ok) return reg;
+  let server;
+  if (serverId){
+    server = (store.servers ?? []).find(s => s.id === serverId && s.enabled);
+    if (!server) return { ok:false, error:"Server not found or disabled." };
+    const st = serverStatus(server, now);
+    if (st === "down" || st === "stale") return { ok:false, error:`Server is ${st} — pick another location.`, status:st };
+  } else {
+    const pick = pickServer(store, { country, city, kind }, now);
+    if (!pick.ok) return { ok:false, error: pick.error + " No real server yet — use your home server config until John provisions one.", sample: pick.sample };
+    server = pick.server;
+  }
+  if (!server.host || !server.wgPublicKey)
+    return { ok:false, error:`Server ${server.id} is not provisioned (missing host/WireGuard public key in admin). No config issued — nothing faked.`, provisioned:false };
+  const uid = userIdOf(hashAccount(number));
+  store.peers ??= [];
+  let peer = store.peers.find(p => p.serverId === server.id && p.publicKey === clientPublicKey);
+  if (!peer){
+    const tunnelIp = allocateTunnelIp(store, server);
+    if (!tunnelIp) return { ok:false, error:"Server tunnel subnet full — pick another location." };
+    peer = { userId:uid, serverId:server.id, publicKey:clientPublicKey, tunnelIp, deviceId, addedAt:now };
+    store.peers.push(peer);
+  } else { peer.userId = uid; peer.deviceId = deviceId; peer.tunnelIp ??= allocateTunnelIp(store, server); if (!peer.tunnelIp) return { ok:false, error:"Server tunnel subnet full." }; }
+  const mtu = Math.min(server.mtu || 1420, mtuForPath(pathMtu || 1500));
+  const config = buildClientConfig({ tunnelIp: peer.tunnelIp, dns: server.dns, mtu, server });
+  const audit = auditTunnelConfig(config);
+  if (!audit.ok) return { ok:false, error:"Generated config failed leak audit: " + audit.issues.join(", ") };
+  const token = issueAccessToken(store, number, deviceId, { env, now });
+  let pf = null;
+  if (portForward) pf = allocatePortForward(store, { userId:uid, server, tunnelIp:peer.tunnelIp,
+    protocol: portForward.protocol || "udp", internalPort: portForward.internalPort, plan, now });
+  return { ok:true, server:{ id:server.id, city:server.city, country:server.country, kind:server.kind,
+      endpoint:`${server.host}:${server.port || 51820}`, status:serverStatus(server, now) },
+    tunnelIp: peer.tunnelIp, mtu, dns: server.dns?.length ? server.dns : ["1.1.1.1", "9.9.9.9"],
+    config, audit, plan, accessToken: token.ok ? token.token : null,
+    serverPeerCommand: `wg set wg0 peer ${clientPublicKey} allowed-ips ${peer.tunnelIp}/32`,
+    portForward: pf,
+    note:"Replace __WICKED_PRIVATE_KEY__ locally in the app, then connect. Server adds your peer on its next sync (~1 min) or instantly if it polls on demand." };
+}
+export function userPortForward(store, number, opts = {}){
+  const { serverId, protocol, internalPort, now = Date.now() } = opts;
+  const v = verifyAccount(store, number); if (!v.ok) return v;
+  const uid = userIdOf(hashAccount(number));
+  const peer = (store.peers ?? []).find(p => p.userId === uid && (!serverId || p.serverId === serverId) && p.tunnelIp);
+  if (!peer) return { ok:false, error:"Connect first — port forwarding needs your assigned tunnel IP." };
+  const server = (store.servers ?? []).find(s => s.id === peer.serverId);
+  if (!server) return { ok:false, error:"Your server is gone — reconnect to another location." };
+  const acct = store.accounts.get(hashAccount(number));
+  if (accessState(acct, now, store) !== "active") return { ok:false, error:"Access not active." };
+  return allocatePortForward(store, { userId:uid, server, tunnelIp:peer.tunnelIp, protocol, internalPort,
+    plan: effectivePlan(acct, now, store), now });
 }

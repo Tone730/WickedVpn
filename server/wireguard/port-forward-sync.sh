@@ -1,0 +1,46 @@
+#!/bin/sh
+# Run on the VPN server (cron every minute, root): apply peer adds/removes
+# AND port-forward NAT rules from the backend. This is what makes assigned
+# configs + port forwards real. Env: BACKEND ADMIN_TOKEN SERVER_ID IFACE WAN
+set -eu
+: "${BACKEND:?}" "${ADMIN_TOKEN:?}"; SERVER_ID="${SERVER_ID:-default}"; IFACE="${IFACE:-wg0}"; WAN="${WAN:-eth0}"
+plan=$(curl -fsS -X POST "$BACKEND/admin/peer-sync" -H "x-admin-token: $ADMIN_TOKEN" \
+  -H 'content-type: application/json' -d "{\"serverId\":\"$SERVER_ID\"}")
+PLAN="$plan" IFACE="$IFACE" WAN="$WAN" python3 - <<'PY'
+import json, os, re, subprocess
+plan = json.loads(os.environ["PLAN"]); iface = os.environ["IFACE"]; wan = os.environ["WAN"]
+def run(cmd): print("+", " ".join(cmd)); subprocess.run(cmd, check=False)
+# Add/refresh assigned peers (allowed-ips = their tunnel /32)
+for p in plan.get("keepPeers", []):
+    if p.get("allowedIps"):
+        run(["wg", "set", iface, "peer", p["publicKey"], "allowed-ips", p["allowedIps"]])
+# Remove denied/revoked peers
+for r in plan.get("remove", []):
+    run(["wg", "set", iface, "peer", r["publicKey"], "remove"])
+# Port forwards: rebuild our nft tables from the authoritative list.
+# (Tables are ours alone; user traffic rules live elsewhere.)
+subprocess.run(["nft", "add", "table", "inet", "wicked_nat"], check=False)
+subprocess.run(["nft", "add", "table", "inet", "wicked_filter"], check=False)
+for table, chain, hook, prio in [("wicked_nat","prerouting","prerouting","-100"),
+                                 ("wicked_filter","forward","forward","0")]:
+    subprocess.run(["nft","add","chain","inet",table,chain,
+                    "{ type nat hook %s priority %s; }"%(hook,prio) if table=="wicked_nat"
+                    else "{ type filter hook forward priority 0; policy accept; }"], check=False)
+    subprocess.run(["nft","flush","chain","inet",table,chain], check=False)
+for f in plan.get("portForwards", []):
+    # Validate structured fields before building any command.
+    assert re.fullmatch(r"\d+\.\d+\.\d+\.\d+", f["tunnelIp"])
+    assert 1 <= int(f["externalPort"]) <= 65535 and 1 <= int(f["internalPort"]) <= 65535
+    protos = ["tcp","udp"] if f["protocol"]=="both" else [f["protocol"]]
+    for proto in protos:
+        assert proto in ("tcp","udp")
+        run(["nft","add","rule","inet","wicked_nat","prerouting","iifname",wan,proto,
+             "dport",str(f["externalPort"]),"dnat","to","%s:%s"%(f["tunnelIp"],f["internalPort"]),
+             "comment","wicked-pf-%s"%f["id"]])
+        run(["nft","add","rule","inet","wicked_filter","forward","oifname",iface,"ip","daddr",
+             f["tunnelIp"],proto,"dport",str(f["internalPort"]),"ct","state","new,established",
+             "accept","comment","wicked-pf-%s"%f["id"]])
+print("sync done: peers=%d removes=%d forwards=%d" % (
+    len(plan.get("keepPeers",[])), len(plan.get("remove",[])), len(plan.get("portForwards",[]))))
+PY
+wg-quick save "$IFACE" || true

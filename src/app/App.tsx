@@ -10,6 +10,7 @@ import { Enhance5Panel } from "./Enhance5Panel";
 import { MethodsPanel } from "./MethodsPanel";
 import { NetworkPanel } from "./NetworkPanel";
 import SupportPanel from "./SupportPanel";
+import { TunnelPanel } from "./TunnelPanel";
 import { t, sanitizeLang, matchShortcut, type Lang } from "../lib/enhance2";
 import { SAMPLE_LOCATIONS, rankLocations, validateDirectory, type VpnLocation } from "../lib/vpn-core";
 import { sanitizeIdList, toggleFavorite, pushRecent, mergeAutomationRules, shouldAutoConnect } from "../lib/vpn-extras";
@@ -96,7 +97,7 @@ export default function App(){
  {page==="Overview"&&<StatsIpPanel/>}
  {page==="Locations"&&<LocationMap locations={locations} lang={lang} onSelect={selectLocation}/>}
  {page==="Security"&&<><LeakSpeedPanel/><SplitTunnelPanel/><ToolsPanel lang={lang}/></>}
- {page==="Settings"&&<><SupportPanel/><NetworkPanel lang={lang}/><MethodsPanel lang={lang}/><Enhance5Panel lang={lang}/><Enhance4Panel lang={lang}/><AccountPaymentPanel lang={lang}/><SettingsToolsPanel autoUpdate={settings.autoUpdate} onToggleAutoUpdate={()=>setSettings(s=>({...s,autoUpdate:!s.autoUpdate}))}/><DdnsPanel/><HomeServerPanel/><VpnControls/><AutomationPanel phase={phase} selectedLocationId={selectedId} favoritesCount={favorites.length} recentsCount={recents.length} directoryCount={locations.length} onDirectoryVerified={applyVerifiedDirectory}/></>}
+ {page==="Settings"&&<><TunnelPanel lang={lang}/><SupportPanel/><NetworkPanel lang={lang}/><MethodsPanel lang={lang}/><Enhance5Panel lang={lang}/><Enhance4Panel lang={lang}/><AccountPaymentPanel lang={lang}/><SettingsToolsPanel autoUpdate={settings.autoUpdate} onToggleAutoUpdate={()=>setSettings(s=>({...s,autoUpdate:!s.autoUpdate}))}/><DdnsPanel/><HomeServerPanel/><VpnControls/><AutomationPanel phase={phase} selectedLocationId={selectedId} favoritesCount={favorites.length} recentsCount={recents.length} directoryCount={locations.length} onDirectoryVerified={applyVerifiedDirectory}/></>}
  <div className="disclaimer"><ShieldCheck size={14}/> {t(lang,"disclaimer")}</div>
  </div>{showOnboarding&&<OnboardingWizard lang={lang} onClose={()=>setShowOnboarding(false)}/>}{showShortcuts&&<ShortcutsDialog lang={lang} onClose={()=>setShowShortcuts(false)}/>}</main></div>
 }
