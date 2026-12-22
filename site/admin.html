@@ -25,6 +25,11 @@
 <p>Deny / suspend / revoke instantly kills the user's tokens and removes their WireGuard peers. Servers poll peer-sync and run the remove commands — a tampered app still can't tunnel.</p>
 <label><input type="checkbox" id="live" onchange="liveToggle()"> Live auto-refresh (10s, off by default)</label>
 <pre id="peers">—</pre>
+<h3>🚨 Security alerts <span id="secBadge"></span></h3>
+<p>Failed access, token tampering, honeypot hits, multiple attempts, lockouts. IPs hashed, account numbers never shown. Notifications off by default.</p>
+<label><input type="checkbox" id="secNotify" onchange="secNotifyToggle()"> Security notifications (queue to outbox)</label>
+<button onclick="ackAll()">Acknowledge all</button>
+<div id="alerts">—</div><pre id="secEvents"></pre>
 <input id="peerUser" placeholder="user id"><input id="peerServer" placeholder="server id" value="default">
 <input id="peerKey" placeholder="WireGuard public key" size="44">
 <button onclick="addPeer()">Add peer (access-checked)</button>
@@ -40,8 +45,12 @@ async function api(path,opts){const r=await fetch(base()+path,{headers:hdr(),...
 async function loadAll(){
   const qs=new URLSearchParams(); if($('fstatus').value)qs.set('status',$('fstatus').value);
   if($('fplan').value)qs.set('plan',$('fplan').value); if($('q').value)qs.set('q',$('q').value);
-  const [stats,data,log,servers,settings,peers]=await Promise.all([api('/admin/stats'),api('/admin/users?'+qs),api('/admin/log'),api('/admin/servers'),api('/admin/settings'),api('/admin/peers')]);
+  const [stats,data,log,servers,settings,peers,sec]=await Promise.all([api('/admin/stats'),api('/admin/users?'+qs),api('/admin/log'),api('/admin/servers'),api('/admin/settings'),api('/admin/peers'),api('/admin/security')]);
   $('peers').textContent=JSON.stringify(peers,null,1);
+  $('secBadge').textContent=sec.unacknowledged?('('+sec.unacknowledged+' unacknowledged)'):'';
+  $('secNotify').checked=!!sec.notifications;
+  $('alerts').innerHTML=(sec.alerts||[]).map(a=>`<div style="border:1px solid ${a.acknowledged?'#444':'#e33'};padding:6px;margin:4px 0">${a.acknowledged?'✓':'🚨'} <b>${a.kind}</b> ${a.detail} ×${a.count} · ${fmt(a.lastAt)} ${a.acknowledged?'':`<button onclick="ack('${a.id}')">Acknowledge</button>`}</div>`).join('')||'No alerts.';
+  $('secEvents').textContent='Events by kind: '+JSON.stringify(sec.eventsByKind)+'\nLockouts: '+JSON.stringify(sec.activeLockouts)+'\nRecent: '+JSON.stringify((sec.recentEvents||[]).slice(0,10),null,1);
   $('rev').textContent=stats.revenue?`Revenue estimate $${stats.revenue.mrrEstimateUsd}/mo · paying ${stats.revenue.payingUsers} (payments not open)`:'—';
   $('usage').textContent=JSON.stringify(stats.usage||{},null,1);
   $('emailN').checked=!!settings.emailNotifications;
@@ -71,6 +80,9 @@ async function addServer(){const r=await api('/admin/server',{method:'POST',body
 async function emailToggle(){await api('/admin/settings',{method:'POST',body:JSON.stringify({emailNotifications:$('emailN').checked})});}
 let liveTimer=null;
 function liveToggle(){clearInterval(liveTimer);if($('live').checked)liveTimer=setInterval(loadAll,10000);}
+async function ack(id){await api('/admin/security/ack',{method:'POST',body:JSON.stringify({id})});loadAll();}
+async function ackAll(){await api('/admin/security/ack-all',{method:'POST',body:'{}'});loadAll();}
+async function secNotifyToggle(){await api('/admin/settings',{method:'POST',body:JSON.stringify({securityNotifications:$('secNotify').checked})});}
 async function addPeer(){const r=await api('/admin/peers',{method:'POST',body:JSON.stringify({userId:$('peerUser').value,serverId:$('peerServer').value,publicKey:$('peerKey').value})});alert(r.ok?'Peer added':'Refused: '+r.error);loadAll();}
 async function peerSync(){const r=await api('/admin/peer-sync',{method:'POST',body:JSON.stringify({serverId:$('peerServer').value})});$('peers').textContent=JSON.stringify(r,null,1);}
 </script></body></html>

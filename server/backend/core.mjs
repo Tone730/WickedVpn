@@ -51,7 +51,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.2.9",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.3.0",
     accounts: store.accounts.size, directorySample: true,
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -86,7 +86,7 @@ export function registerDevice(store, number, deviceId){
   if(!acct.deviceIds.has(deviceId) && acct.deviceIds.size >= plan.devices)
     return {ok:false,error:`Device limit reached (${plan.devices} on ${plan.id}). Remove a device or upgrade.`,limit:plan.devices};
   acct.deviceIds.add(deviceId); acct.devices = acct.deviceIds.size;
-  return {ok:true,devices:acct.devices,limit:plan.devices,plan:plan.id};
+  return {ok:true,devices:acct.devices,limit:plan.devices,plan:plan.id,userId:userIdOf(hashAccount(number))};
 }
 export function removeDevice(store, number, deviceId){
   const v = verifyAccount(store, number); if(!v.ok) return v;
@@ -217,14 +217,16 @@ export function serializeStore(store){
   return JSON.stringify({ created: store.created||0, referrals: store.referrals||0,
     accounts:[...store.accounts.entries()].map(([h,a])=>[h,{...a,deviceIds:[...(a.deviceIds??[])]}]),
     adminLog: store.adminLog??[], servers: store.servers??[], usage: store.usage??[],
-    settings: store.settings??{}, outbox: store.outbox??[], peers: store.peers??[], peerRemovals: store.peerRemovals??[] });
+    settings: store.settings??{}, outbox: store.outbox??[], peers: store.peers??[], peerRemovals: store.peerRemovals??[],
+    securityEvents: store.securityEvents??[], securityAlerts: store.securityAlerts??[], lockouts: store.lockouts??{} });
 }
 export function deserializeStore(json){
   const d = typeof json==="string" ? JSON.parse(json) : json;
   const store = createStore(); store.created=d.created||0; store.referrals=d.referrals||0;
   for(const [h,a] of d.accounts??[]) store.accounts.set(h,{...a,deviceIds:new Set(a.deviceIds??[])});
   store.adminLog=d.adminLog??[]; store.servers=d.servers??[]; store.usage=d.usage??[];
-  store.settings=d.settings??{}; store.outbox=d.outbox??[]; store.peers=d.peers??[]; store.peerRemovals=d.peerRemovals??[]; store.persistent=true; return store;
+  store.settings=d.settings??{}; store.outbox=d.outbox??[]; store.peers=d.peers??[]; store.peerRemovals=d.peerRemovals??[];
+  store.securityEvents=d.securityEvents??[]; store.securityAlerts=d.securityAlerts??[]; store.lockouts=d.lockouts??{}; store.persistent=true; return store;
 }
 // Revenue: MRR estimate from active paid plans (manual grants count, labeled estimate; no payments yet)
 export function revenueStats(store, now=Date.now()){
@@ -314,16 +316,18 @@ export function totpValid(secretBase32, code, now=Date.now()){
   return false;
 }
 // Email notifications: OFF by default, queue only (SMTP wiring later, honest)
-export function adminSettings(store){ return {ok:true,emailNotifications:!!store.settings?.emailNotifications,
+export function adminSettings(store){ return {ok:true,emailNotifications:!!store.settings?.emailNotifications,securityNotifications:!!store.settings?.securityNotifications,
   note:"Off by default. When on, events queue to outbox; real sending needs SMTP env (not wired yet)."}; }
 export function setAdminSettings(store, patch={}){
   store.settings??={};
   if("emailNotifications" in patch) store.settings.emailNotifications=!!patch.emailNotifications;
+  if("securityNotifications" in patch) store.settings.securityNotifications=!!patch.securityNotifications;
   logAdmin(store,"settings","-","emailNotifications="+store.settings.emailNotifications);
   return adminSettings(store);
 }
 export function queueNotification(store, kind, detail){
-  if(!store.settings?.emailNotifications) return {ok:true,queued:false,reason:"off"};
+  const on = kind === "security-alert" ? store.settings?.securityNotifications : store.settings?.emailNotifications;
+  if(!on) return {ok:true,queued:false,reason:"off"};
   store.outbox??=[]; store.outbox.push({at:Date.now(),kind,detail:String(detail??"").slice(0,200),sent:false});
   return {ok:true,queued:true};
 }
@@ -433,4 +437,93 @@ export function peerSyncPlan(store, serverId, now = Date.now()){
 }
 export function adminPeers(store){
   return { ok:true, peers: store.peers ?? [], pendingRemovals: store.peerRemovals ?? [] };
+}
+
+// --- v0.3.0 security trackers & alerts ---
+// Privacy: IPs and account refs are stored ONLY as salted SHA-256 prefixes.
+// Account numbers are never stored. Alerts notify admin via panel feed +
+// optional outbox queue (notifications toggle OFF by default).
+export const SECURITY = { windowMs: 10*60*1000, threshold: 5, lockoutMs: 15*60*1000,
+  deviceChurn: 4, ipVelocity: 3, maxEvents: 2000, maxAlerts: 500 };
+export function hashIp(store, ip){
+  store._ipSalt ??= randomBytes(16).toString("hex");
+  return createHash("sha256").update(store._ipSalt + "|" + String(ip ?? "unknown")).digest("hex").slice(0,12);
+}
+function secInit(store){ store.securityEvents ??= []; store.securityAlerts ??= []; store.lockouts ??= {}; return store; }
+export function securityAlert(store, kind, detail, now = Date.now()){
+  secInit(store);
+  // Dedupe: same kind+detail within window = one alert, count bumps.
+  const open = store.securityAlerts.find(a => !a.acknowledged && a.kind === kind && a.detail === detail && now - a.at < SECURITY.windowMs);
+  if (open) { open.count++; open.lastAt = now; return open; }
+  const alert = { id: randomBytes(6).toString("hex"), at: now, lastAt: now, kind, detail: String(detail).slice(0,200), count: 1, acknowledged: false };
+  store.securityAlerts.push(alert);
+  if (store.securityAlerts.length > SECURITY.maxAlerts) store.securityAlerts.splice(0, store.securityAlerts.length - SECURITY.maxAlerts);
+  queueNotification(store, "security-alert", `${kind}: ${alert.detail}`); // no-op unless toggle ON
+  return alert;
+}
+// Record a failed/suspicious attempt. kind: access-denied, token-invalid,
+// token-tamper, admin-login-fail, honeypot, device-churn, ip-velocity, rate-limit
+export function recordSecurityEvent(store, { kind, ip = "unknown", userId = null, detail = "" } = {}, now = Date.now()){
+  secInit(store);
+  const ipHash = hashIp(store, ip);
+  const ev = { at: now, kind: String(kind).slice(0,40), ipHash, userId: userId ? String(userId).slice(0,12) : null, detail: String(detail).slice(0,120) };
+  store.securityEvents.push(ev);
+  if (store.securityEvents.length > SECURITY.maxEvents) store.securityEvents.splice(0, store.securityEvents.length - SECURITY.maxEvents);
+  const recent = store.securityEvents.filter(e => e.ipHash === ipHash && now - e.at < SECURITY.windowMs);
+  const sameKind = recent.filter(e => e.kind === ev.kind);
+  let alert = null, locked = false;
+  if (ev.kind === "honeypot") alert = securityAlert(store, "honeypot", `ip:${ipHash} ${ev.detail}`, now);
+  else if (ev.kind === "token-tamper") alert = securityAlert(store, "token-tamper", `ip:${ipHash} user:${ev.userId ?? "?"}`, now);
+  if (sameKind.length >= SECURITY.threshold) {
+    alert = securityAlert(store, "multiple-attempts", `${ev.kind} x${sameKind.length} ip:${ipHash}`, now);
+    store.lockouts[ipHash] = now + SECURITY.lockoutMs; locked = true;
+  }
+  // IP velocity: one account tried from many IPs fast
+  if (ev.userId) {
+    const ips = new Set(store.securityEvents.filter(e => e.userId === ev.userId && now - e.at < SECURITY.windowMs).map(e => e.ipHash));
+    if (ips.size >= SECURITY.ipVelocity) alert = securityAlert(store, "ip-velocity", `user:${ev.userId} ips:${ips.size}`, now);
+  }
+  return { ok:true, event: ev, alert, lockedOut: locked };
+}
+export function isLockedOut(store, ip, now = Date.now()){
+  secInit(store);
+  const until = store.lockouts[hashIp(store, ip)] ?? 0;
+  return until > now ? { locked:true, retryAfterMs: until - now } : { locked:false };
+}
+export function clearLockout(store, ipHash){ secInit(store); delete store.lockouts[String(ipHash)]; return { ok:true }; }
+// Device churn: many distinct devices registered/attempted for one account fast
+export function checkDeviceChurn(store, userId, deviceId, ip = "unknown", now = Date.now()){
+  secInit(store); store.deviceSeen ??= {};
+  const rec = store.deviceSeen[userId] ??= [];
+  rec.push({ at: now, deviceHash: createHash("sha256").update(String(deviceId)).digest("hex").slice(0,12) });
+  store.deviceSeen[userId] = rec.filter(r => now - r.at < SECURITY.windowMs);
+  const distinct = new Set(store.deviceSeen[userId].map(r => r.deviceHash)).size;
+  if (distinct >= SECURITY.deviceChurn) {
+    recordSecurityEvent(store, { kind:"device-churn", ip, userId, detail:`devices:${distinct}` }, now);
+    return securityAlert(store, "device-churn", `user:${userId} devices:${distinct}`, now);
+  }
+  return null;
+}
+export function securityFeed(store, { unackOnly = false } = {}){
+  secInit(store);
+  const alerts = [...store.securityAlerts].reverse().filter(a => !unackOnly || !a.acknowledged).slice(0,100);
+  const byKind = {};
+  for (const e of store.securityEvents) byKind[e.kind] = (byKind[e.kind] ?? 0) + 1;
+  return { ok:true, alerts, unacknowledged: store.securityAlerts.filter(a => !a.acknowledged).length,
+    recentEvents: [...store.securityEvents].reverse().slice(0,100), eventsByKind: byKind,
+    activeLockouts: Object.entries(store.lockouts).filter(([,u]) => u > Date.now()).map(([ipHash,until]) => ({ ipHash, until })),
+    notifications: !!store.settings?.securityNotifications,
+    note:"IPs/account numbers never stored — salted hash prefixes only. Notifications off by default." };
+}
+export function acknowledgeAlert(store, id){
+  secInit(store);
+  const a = store.securityAlerts.find(x => x.id === id);
+  if (!a) return { ok:false, error:"Alert not found." };
+  a.acknowledged = true; a.acknowledgedAt = Date.now();
+  return { ok:true, alert:a };
+}
+export function acknowledgeAllAlerts(store){
+  secInit(store); let n = 0;
+  for (const a of store.securityAlerts) if (!a.acknowledged) { a.acknowledged = true; a.acknowledgedAt = Date.now(); n++; }
+  return { ok:true, acknowledged:n };
 }
