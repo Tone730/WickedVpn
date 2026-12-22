@@ -13,18 +13,30 @@ IFACE="$(ip -4 route show default | awk 'NR==1 {print $5}')"
 command -v wg >/dev/null
 umask 077
 mkdir -p /etc/wireguard
-if [ -e /etc/wireguard/wg0.conf ] && systemctl is-active --quiet wg-quick@wg0; then
-  echo "wg0 is already active; refusing to overwrite a running tunnel." >&2
-  exit 1
-fi
 [ -f /etc/wireguard/server.key ] || wg genkey > /etc/wireguard/server.key
 wg pubkey < /etc/wireguard/server.key > /etc/wireguard/server.pub
+# If wg0 already exists, only adopt it when it has Wicked's known tunnel
+# address. Preserve every existing peer while replacing unsafe old hooks.
+PEERS=""
+if [ -e /etc/wireguard/wg0.conf ]; then
+  grep -qE '^[[:space:]]*Address[[:space:]]*=[[:space:]]*10\.8\.0\.1/24([,[:space:]]|$)' /etc/wireguard/wg0.conf || {
+    echo "/etc/wireguard/wg0.conf exists and is not a recognized Wicked config; refusing to overwrite it." >&2
+    exit 1
+  }
+  CURRENT_PORT="$(awk -F= '/^[[:space:]]*ListenPort[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' /etc/wireguard/wg0.conf)"
+  if [ -n "$CURRENT_PORT" ] && [ "$CURRENT_PORT" != "$PORT" ]; then
+    echo "Existing Wicked wg0 uses UDP $CURRENT_PORT; rerun with that port or migrate it manually." >&2
+    exit 1
+  fi
+  PEERS="$(awk '/^[[:space:]]*\[Peer\][[:space:]]*$/ {keep=1} keep {print}' /etc/wireguard/wg0.conf)"
+fi
 # Keep the firewall strictly inside a Wicked-owned table. Never use
 # 'flush ruleset': that would destroy unrelated host/container firewall rules.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 sed -e "s/__IFACE__/$IFACE/g" -e "s/__PORT__/$PORT/g" \
   "$SCRIPT_DIR/nftables-wicked.conf" > /etc/nftables-wicked.conf
-cat > /etc/wireguard/wg0.conf <<CONF
+{
+  cat <<CONF
 [Interface]
 Address = 10.8.0.1/24
 ListenPort = $PORT
@@ -32,6 +44,9 @@ PrivateKey = $(cat /etc/wireguard/server.key)
 PostUp = nft list table ip wicked_nat >/dev/null 2>&1 && nft delete table ip wicked_nat || true; nft -f /etc/nftables-wicked.conf
 PostDown = nft delete table ip wicked_nat 2>/dev/null || true
 CONF
+  [ -z "$PEERS" ] || printf '\n%s\n' "$PEERS"
+} > /etc/wireguard/wg0.conf
+chmod 600 /etc/wireguard/wg0.conf /etc/wireguard/server.key
 cp "$SCRIPT_DIR/fail2ban-wicked.local" /etc/fail2ban/jail.d/wicked.local
 cat > /etc/sysctl.d/99-wicked.conf <<'SYSCTL'
 net.ipv4.ip_forward=1
