@@ -274,7 +274,7 @@ public sealed class WickedPipeServer(
                     // without a WireGuard path (including the currently
                     // registered VpnHood engine) reject with ENGINE_NOT_READY.
                     await wireGuardEngine.ConnectWireGuardAsync(
-                        new WireGuardConnectRequest(request.ProfileId, request.WireGuardConfig),
+                        new WireGuardConnectRequest(request.ProfileId, request.WireGuardConfig, request.EnableKillSwitch),
                         cancellationToken);
                     response = new IpcResponse(true, "connect-wireguard", wireGuardEngine.Status);
                 }
@@ -455,6 +455,22 @@ public sealed class WickedPipeServer(
                     engine.Status, null, nativeDisc);
                 break;
 
+            case "kill-switch-status":
+                var ksStatus = await wireGuardEngine.KillSwitchStatusAsync(cancellationToken);
+                response = new IpcResponse(true, "kill-switch-status", wireGuardEngine.Status, null,
+                    $"{ksStatus.State}:{ksStatus.FilterCount}");
+                break;
+            case "kill-switch-remove":
+                try {
+                    var ksRemoved = await wireGuardEngine.RemoveKillSwitchAsync(cancellationToken);
+                    response = new IpcResponse(ksRemoved.State == KillSwitchState.NotInstalled,
+                        "kill-switch-remove", wireGuardEngine.Status,
+                        ksRemoved.State == KillSwitchState.NotInstalled ? null : "KILLSWITCH_REMOVE_UNVERIFIED",
+                        $"{ksRemoved.State}:{ksRemoved.FilterCount}");
+                } catch (Exception) {
+                    response = new IpcResponse(false, "kill-switch-remove", wireGuardEngine.Status, "KILLSWITCH_REMOVE_FAILED");
+                }
+                break;
             default:
                 // Never reflect attacker-controlled command text into the response.
                 response = new IpcResponse(false, "unknown", engine.Status, "UNKNOWN_COMMAND");

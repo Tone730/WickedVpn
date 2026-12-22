@@ -102,7 +102,7 @@ public interface IKillSwitch
     /// is false; in that state it throws without touching WFP at all, so
     /// unproven code can never create a persistent policy on a user machine.
     /// </summary>
-    Task InstallAsync(KillSwitchPolicy policy, CancellationToken cancellationToken);
+    Task InstallAsync(KillSwitchPolicy policy, CancellationToken cancellationToken, bool experimentalOptIn = false);
 
     /// <summary>
     /// Explicit cleanup of every Wicked-owned filter, sublayer and provider.

@@ -39,7 +39,7 @@ export function OwnTunnelPanel({ lang }: { lang: Lang }) {
     if (!consent) { setMsg("Tick the warning box first — no kill switch yet."); return; }
     setBusy(true);
     try {
-      const r = await d.connectWireGuard(conf);
+      const r = await d.connectWireGuard(conf, (()=>{try{return localStorage.getItem('wicked.killSwitchOptIn')==='1'}catch{return false}})());
       setMsg(r?.success ? "Tunnel connected and handshake verified ✅ Check IP checker — it should show your server IP."
         : "Connect failed: " + (r?.errorCode || "unknown") + ". No tunnel is active. Is WireGuard for Windows installed and your server reachable (UDP port-forward)?");
     } catch { setMsg("Could not reach Wicked Core service. No tunnel is active."); }

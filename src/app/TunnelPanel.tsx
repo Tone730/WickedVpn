@@ -59,7 +59,7 @@ export function TunnelPanel({ lang }: { lang: Lang }) {
       if (!data.ok) throw new Error(data.error || `Backend refused (${res.status}). No tunnel started.`);
       const fin = finalizeAssignedConfig(data.config, keys.privateKey);
       if (!fin.ok) throw new Error(fin.error);
-      const r = await window.wickedDesktop.connectWireGuard(fin.config);
+      const r = await window.wickedDesktop.connectWireGuard(fin.config, (()=>{try{return localStorage.getItem('wicked.killSwitchOptIn')==='1'}catch{return false}})());
       if (r && r.success === false) throw new Error("Service refused: " + (r.errorCode || "unknown") + ". Server peer sync may need ~1 min — then retry.");
       const pf = data.portForward?.ok ? ` Port forward: ${data.server.endpoint.split(":")[0]}:${data.portForward.forward.externalPort} → you:${data.portForward.forward.internalPort} (${data.portForward.forward.protocol}, applies on server sync).`
         : data.portForward ? ` Port forward refused: ${data.portForward.error}` : "";

@@ -9,7 +9,8 @@ public sealed record IpcRequest(
     string? WireGuardConfig = null,
     // tor-start-bridges bridge lines / openvpn+amnezia config / native-connect
     // JSON (may hold a password): validated in service, never logged/echoed.
-    string? LayerConfig = null);
+    string? LayerConfig = null,
+    bool EnableKillSwitch = false);
 
 public sealed record IpcResponse(
     bool Success,

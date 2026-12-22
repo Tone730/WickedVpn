@@ -99,7 +99,8 @@ public sealed class WireGuardTunnelEngine(
                     ConnectionPhase.Faulted, request.ProfileId, DateTimeOffset.UtcNow, "ENGINE_NOT_READY");
                 throw new InvalidOperationException("WireGuard tunnel path is gated off.");
             }
-            var useKillSwitch = EngineFeatureFlags.KillSwitchEnforcementAvailable;
+            var useKillSwitch = EngineFeatureFlags.KillSwitchEnforcementAvailable ||
+                (request.EnableKillSwitch && EngineFeatureFlags.KillSwitchExperimentalOptInAvailable);
 
             Status = new ConnectionStatus(
                 ConnectionPhase.Connecting, request.ProfileId, DateTimeOffset.UtcNow, null);
@@ -119,7 +120,7 @@ public sealed class WireGuardTunnelEngine(
                 // never fall back to direct traffic.
                 if (useKillSwitch)
                     await killSwitch.InstallAsync(
-                        new KillSwitchPolicy(TunnelInterfaceLuid: null, gatewayEndpoints), cancellationToken);
+                        new KillSwitchPolicy(TunnelInterfaceLuid: null, gatewayEndpoints), cancellationToken, request.EnableKillSwitch);
                 await RunWireGuardAsync(wireGuardExe, ["/installtunnelservice", configPath], cancellationToken);
                 _installedByUs = true;
 
@@ -134,16 +135,15 @@ public sealed class WireGuardTunnelEngine(
                 if (useKillSwitch)
                 {
                     await killSwitch.InstallAsync(
-                        new KillSwitchPolicy(luid, gatewayEndpoints), cancellationToken);
+                        new KillSwitchPolicy(luid, gatewayEndpoints), cancellationToken, request.EnableKillSwitch);
                     var killSwitchStatus = await killSwitch.GetStatusAsync(cancellationToken);
                     if (killSwitchStatus.State != KillSwitchState.Installed)
                         throw new InvalidOperationException(
                             "Kill-switch policy could not be verified after tunnel start; " +
                             "refusing to report Connected.");
                 }
-                else
                 {
-                    // Own-tunnel proof: a real handshake with the server.
+                    // Proof either way: a real handshake with the server.
                     // No handshake = no Connected claim, and cleanup below
                     // uninstalls so a full-tunnel config cannot blackhole
                     // the machine.
@@ -154,7 +154,8 @@ public sealed class WireGuardTunnelEngine(
                 }
 
                 Status = new ConnectionStatus(
-                    ConnectionPhase.Connected, request.ProfileId, DateTimeOffset.UtcNow, null);
+                    ConnectionPhase.Connected, request.ProfileId, DateTimeOffset.UtcNow, null,
+                    KillSwitchActive: useKillSwitch);
                 logger.LogInformation(
                     "WireGuard tunnel service installed and kill switch verified for profile {ProfileId}.",
                     request.ProfileId);
@@ -200,6 +201,15 @@ public sealed class WireGuardTunnelEngine(
         {
             _gate.Release();
         }
+    }
+
+    public Task<KillSwitchStatus> KillSwitchStatusAsync(CancellationToken ct) => killSwitch.GetStatusAsync(ct);
+
+    /// <summary>Recovery: remove only Wicked-owned WFP policy, verified absent.</summary>
+    public async Task<KillSwitchStatus> RemoveKillSwitchAsync(CancellationToken ct)
+    {
+        await killSwitch.RemoveAsync(ct);
+        return await killSwitch.GetStatusAsync(ct);
     }
 
     public async Task DisconnectAsync(CancellationToken cancellationToken)
