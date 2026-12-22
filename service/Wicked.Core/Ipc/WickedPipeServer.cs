@@ -144,6 +144,26 @@ public sealed class WickedPipeServer(
         }
     }
 
+    // Fixed path only — never caller-supplied. LAN-endpoint peer config
+    // written by the elevated home setup script; public-endpoint file is
+    // the fallback. Contents hold a private key: read in-service only.
+    private static string ReadHomePeerConfig()
+    {
+        var dir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "WickedVPN", "HomeServer");
+        foreach (var name in new[] { "wicked-home-peer-lan.conf", "wicked-home-peer.conf" })
+        {
+            var path = Path.Combine(dir, name);
+            if (File.Exists(path))
+            {
+                var text = File.ReadAllText(path);
+                if (text.Length is > 0 and <= WireGuardConfig.MaxConfigCharacters) return text;
+            }
+        }
+        throw new FileNotFoundException("Home peer config not found — run home setup first.");
+    }
+
     private static bool IsBroadPrincipal(SecurityIdentifier sid) =>
         sid.IsWellKnown(WellKnownSidType.WorldSid) ||
         sid.IsWellKnown(WellKnownSidType.AuthenticatedUserSid) ||
@@ -540,6 +560,114 @@ public sealed class WickedPipeServer(
                 } catch { split = "invalid"; }
                 response = new IpcResponse(split.StartsWith("staged"), "split-apply", engine.Status,
                     split == "invalid" ? "SPLIT_RULES_INVALID" : split == "consent-required" ? "CONSENT_REQUIRED" : null, split);
+                break;
+            case "simple-status":
+                // Kind only — config/key never leaves the service.
+                var savedKind = SimpleTunnelVault.SavedKind();
+                response = new IpcResponse(true, "simple-status", engine.Status, null,
+                    savedKind ?? "none");
+                break;
+            case "simple-save":
+                // layerConfig JSON {kind,config}; config holds secrets:
+                // straight into the DPAPI vault, never logged/echoed.
+                try {
+                    using var doc = JsonDocument.Parse(request.LayerConfig ?? "{}");
+                    var kind = doc.RootElement.GetProperty("kind").GetString() ?? "";
+                    var cfg = doc.RootElement.GetProperty("config").GetString() ?? "";
+                    SimpleTunnelVault.Save(kind, cfg);
+                    response = new IpcResponse(true, "simple-save", engine.Status, null, kind);
+                } catch {
+                    response = new IpcResponse(false, "simple-save", engine.Status, "SIMPLE_SAVE_FAILED");
+                }
+                break;
+            case "simple-forget":
+                try {
+                    SimpleTunnelVault.Forget();
+                    response = new IpcResponse(true, "simple-forget", engine.Status, null, "forgotten");
+                } catch {
+                    response = new IpcResponse(false, "simple-forget", engine.Status, "SIMPLE_FORGET_FAILED");
+                }
+                break;
+            case "simple-connect":
+                // Big CONNECT auto path: decrypt saved tunnel in-service
+                // and dispatch to the real engine for its kind.
+                var saved = SimpleTunnelVault.Load();
+                if (saved is null)
+                {
+                    response = new IpcResponse(false, "simple-connect", engine.Status, "NO_SAVED_TUNNEL", "none");
+                    break;
+                }
+                try {
+                    var (kind, cfg) = saved.Value;
+                    string detail;
+                    if (kind == "wireguard" || kind == "home-wireguard")
+                    {
+                        var conf = kind == "home-wireguard" ? ReadHomePeerConfig() : cfg;
+                        await wireGuardEngine.ConnectWireGuardAsync(
+                            new WireGuardConnectRequest("simple-tunnel", conf, false), cancellationToken);
+                        detail = kind;
+                    }
+                    else if (kind == "openvpn") detail = externalLayers.StartOpenVpn(cfg);
+                    else if (kind == "amnezia") detail = await externalLayers.StartAmneziaAsync(cfg, cancellationToken);
+                    else if (kind.StartsWith("proxy:", StringComparison.Ordinal))
+                        detail = await externalLayers.StartProxyAsync(
+                            JsonSerializer.Serialize(new { kind = kind[6..], uri = cfg }), cancellationToken);
+                    else if (kind == "tor") detail = externalLayers.StartTor();
+                    else if (kind == "warp") detail = await externalLayers.WarpConnectAsync(cancellationToken);
+                    else if (kind == "vpnhood")
+                    {
+                        if (!request.ConsentNoKillSwitch)
+                        {
+                            response = new IpcResponse(false, "simple-connect", engine.Status, "CONSENT_REQUIRED", kind);
+                            break;
+                        }
+                        await engine.ConnectAsync(new ConnectRequest("vpnhood-own",
+                            "vault:VpnHoodAccessKey", true), cancellationToken);
+                        detail = kind;
+                    }
+                    else detail = "invalid";
+                    var ok = detail is not ("invalid" or "not-bundled" or "not-installed" or "faulted");
+                    response = new IpcResponse(ok, "simple-connect",
+                        kind.Contains("wireguard") ? wireGuardEngine.Status : engine.Status,
+                        ok ? null : "SIMPLE_CONNECT_FAILED", detail);
+                } catch (WireGuardHandshakeException) {
+                    response = new IpcResponse(false, "simple-connect", wireGuardEngine.Status, "HANDSHAKE_TIMEOUT");
+                } catch (Exception) {
+                    response = new IpcResponse(false, "simple-connect", engine.Status, "SIMPLE_CONNECT_FAILED");
+                }
+                break;
+            case "home-peer-connect":
+                // After the elevated home setup script: read the peer
+                // config from its fixed ProgramData path in-service
+                // (private key never crosses to the UI) and connect.
+                try {
+                    await wireGuardEngine.ConnectWireGuardAsync(
+                        new WireGuardConnectRequest("home-peer", ReadHomePeerConfig(), false),
+                        cancellationToken);
+                    response = new IpcResponse(true, "home-peer-connect", wireGuardEngine.Status, null, "home-wireguard");
+                } catch (WireGuardHandshakeException) {
+                    response = new IpcResponse(false, "home-peer-connect", wireGuardEngine.Status, "HANDSHAKE_TIMEOUT");
+                } catch (Exception) {
+                    response = new IpcResponse(false, "home-peer-connect", wireGuardEngine.Status, "HOME_PEER_CONNECT_FAILED");
+                }
+                break;
+            case "vpnhood-provision-file":
+                // Elevated VpnHood home script writes the generated key to
+                // a fixed admin-only file; service provisions it into the
+                // DPAPI vault and deletes the file. Key never shown to UI.
+                try {
+                    var keyPath = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                        "WickedVPN", "HomeServer", "vpnhood-access-key.txt");
+                    var keyText = File.ReadAllText(keyPath).Trim();
+                    var match = System.Text.RegularExpressions.Regex.Match(keyText, @"vh:[A-Za-z0-9+/=_\-.]+");
+                    if (!match.Success) throw new InvalidDataException("No access key in file.");
+                    Engine.DpapiAccessKeyProvider.Provision(match.Value.AsSpan());
+                    File.Delete(keyPath);
+                    response = new IpcResponse(true, "vpnhood-provision-file", engine.Status, null, "provisioned");
+                } catch (Exception) {
+                    response = new IpcResponse(false, "vpnhood-provision-file", engine.Status, "VPNHOOD_PROVISION_FAILED");
+                }
                 break;
             case "kill-switch-status":
                 var ksStatus = await wireGuardEngine.KillSwitchStatusAsync(cancellationToken);

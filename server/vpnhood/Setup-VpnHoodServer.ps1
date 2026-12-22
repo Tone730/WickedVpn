@@ -26,9 +26,17 @@ Write-Host "ROUTER STEP: forward 443 TCP+UDP -> $lan. If router WAN IP != $pubIp
 $vh = Get-ChildItem "$env:ProgramFiles\VpnHoodServer" -Filter "vhserver*.exe" -Recurse -ErrorAction SilentlyContinue |
   Select-Object -First 1
 if ($vh) {
-  Write-Host "Generating your access key (copy the vh:... line once, never share it):"
-  & $vh.FullName gen -name Wicked -maxClient 5
-  Write-Host "Paste key in Wicked Settings -> VpnHood panel -> vault -> consent -> Connect. Verify IP moves."
+  Write-Host "Generating your access key..."
+  $genOut = & $vh.FullName gen -name Wicked -maxClient 5 | Out-String
+  # v0.5.9 Simple Connect: write key to a fixed admin-only file; the Wicked
+  # service provisions it into the DPAPI vault and deletes the file, so the
+  # user never copies/pastes a secret. Fallback: print for manual paste.
+  $keyDir = "$env:ProgramData\WickedVPN\HomeServer"
+  New-Item -ItemType Directory -Force $keyDir | Out-Null
+  $keyFile = "$keyDir\vpnhood-access-key.txt"
+  Set-Content $keyFile $genOut
+  icacls $keyFile /inheritance:r /grant "SYSTEM:F" "Administrators:F" | Out-Null
+  Write-Host "Access key saved for Wicked to pick up automatically (never share it)."
 } else {
   Write-Host "vhserver.exe not found under Program Files. Open VpnHood Server app and generate a token there (gen -name Wicked -maxClient 5)."
 }

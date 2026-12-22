@@ -45,6 +45,20 @@ Endpoint = ${pubIp}:$Port
 AllowedIPs = 0.0.0.0/0, ::/0
 PersistentKeepalive = 25
 "@ | Set-Content "$Dir\wicked-home-peer.conf"
+# v0.5.9 Simple Connect: LAN-endpoint peer so Wicked on THIS PC can
+# auto-import + auto-connect right after setup (handshake proof; exit IP
+# stays the home IP on the same PC — phones/away devices see it move).
+@"
+[Interface]
+PrivateKey = $($peer[0])
+Address = 10.8.0.2/32
+DNS = 1.1.1.1
+[Peer]
+PublicKey = $($srv[1])
+Endpoint = ${lan}:$Port
+AllowedIPs = 0.0.0.0/0, ::/0
+PersistentKeepalive = 25
+"@ | Set-Content "$Dir\wicked-home-peer-lan.conf"
 if (-not (Get-NetFirewallRule -DisplayName "Wicked Home WireGuard UDP $Port" -ErrorAction SilentlyContinue)) {
   New-NetFirewallRule -DisplayName "Wicked Home WireGuard UDP $Port" -Direction Inbound `
     -Protocol UDP -LocalPort $Port -Action Allow | Out-Null }
