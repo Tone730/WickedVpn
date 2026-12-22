@@ -1,0 +1,11 @@
+# Backend only (account/plans/admin). WireGuard needs host networking +
+# NET_ADMIN — use one-click.sh on the host for the tunnel server.
+services:
+  backend:
+    image: node:22-alpine
+    working_dir: /app
+    volumes: ["../backend:/app"]
+    command: node index.mjs
+    environment: ["PORT=8080", "ADMIN_TOKEN=${ADMIN_TOKEN:?set ADMIN_TOKEN}"]
+    ports: ["8080:8080"]
+    restart: unless-stopped

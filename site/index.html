@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wicked VPN — free first, honest always</title>
+<meta name="description" content="Wicked VPN: WireGuard client, free home-server mode, anonymous account numbers. Beta — real locations coming as servers are funded.">
+<style>body{font-family:system-ui;background:#0b0f14;color:#e8eef4;margin:0}main{max-width:960px;margin:auto;padding:32px 20px}
+h1{font-size:44px}.card{background:#141b24;border:1px solid #263241;border-radius:14px;padding:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}button{background:#7c3aed;color:#fff;border:0;border-radius:10px;padding:12px 18px;cursor:pointer}
+button[disabled]{background:#334155;cursor:not-allowed}.warn{color:#fbbf24}a{color:#a78bfa}.price{font-size:32px}</style></head>
+<body><main>
+<h1>🛡️ Wicked VPN</h1>
+<p>WireGuard speed. Anonymous account number — no email, no name. Free home-server mode today.</p>
+<p class="warn"><b>Honest beta:</b> paid locations are NOT live yet. No fake servers, no fake claims. Sales, when open, fund real servers first.</p>
+<div class="grid" id="plans"></div>
+<h2>What works today</h2><ul>
+<li>Free home-server WireGuard setup with QR codes for your devices</li>
+<li>Import your own WireGuard config, handshake-verified connect</li>
+<li>Leak checks, DNS presets, multi-hop builder, English/Español</li></ul>
+<h2>Coming as funded</h2><ul><li>Real city locations</li><li>Proven kill switch</li><li>Residential nodes from consenting operators</li></ul>
+<p><a href="../docs/legal/TERMS.md">Terms</a> · <a href="../docs/legal/PRIVACY.md">Privacy</a> · <a href="../docs/legal/REFUND.md">Refunds</a> · <a href="../docs/legal/ABUSE.md">Abuse policy</a></p>
+</main><script src="config.js"></script><script>
+const PLANS=[
+ {id:"free",name:"Free",price:"$0",features:["Home-server mode","Own WireGuard config","1 device account"]},
+ {id:"basic",name:"Basic",price:"$3/mo*",features:["Real locations when live","5 devices","Kill switch when proven"]},
+ {id:"pro",name:"Pro",price:"$5/mo*",features:["Everything in Basic","Multi-hop","Residential when available","10 devices"]}];
+document.getElementById("plans").innerHTML=PLANS.map(p=>{
+ const link=(window.WICKED_CHECKOUT.stripe[p.id]||window.WICKED_CHECKOUT.paypal[p.id]||"");
+ const btn=p.id==="free"
+  ? `<a href="${window.WICKED_CHECKOUT.downloadUrl}"><button>Download free</button></a>`
+  : link?`<a href="${link}"><button>Subscribe</button></a>`
+        :`<button disabled>Payments not open yet</button>`;
+ return `<div class="card"><h3>${p.name}</h3><div class="price">${p.price}</div><ul>${p.features.map(f=>`<li>${f}</li>`).join("")}</ul>${btn}</div>`}).join("")
+ +`<p>* Planned pricing, not yet charged. Nobody is billed until checkout links are live and locations exist.</p>`;
+</script></body></html>

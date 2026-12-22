@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Wicked VPN Admin</title>
+<style>body{font-family:system-ui;background:#0b0f14;color:#e8eef4;padding:24px}input,button{padding:10px;border-radius:8px}pre{background:#141b24;padding:16px;border-radius:12px}</style></head>
+<body><h1>Wicked VPN Admin</h1>
+<p>Token stays in this tab only (never saved). Backend must have ADMIN_TOKEN set.</p>
+<input id="url" placeholder="Backend URL https://..." size="40">
+<input id="tok" type="password" placeholder="Admin token">
+<button onclick="load()">Load stats</button><pre id="out">—</pre>
+<script>async function load(){const u=document.getElementById('url').value.replace(/\/$/,'');
+const r=await fetch(u+'/admin/stats',{headers:{'x-admin-token':document.getElementById('tok').value}});
+document.getElementById('out').textContent=JSON.stringify(await r.json(),null,2);}</script></body></html>
