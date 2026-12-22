@@ -4,7 +4,7 @@ import { CATEGORIES, rankByCategory, sanitizeSmartRules, evaluateSmartRules,
   type ServerCategory, type SmartRules, type ExceptionRule } from "../lib/categories";
 import type { Lang } from "../lib/enhance2";
 
-// v0.4.4: task categories, smart rules, exceptions, privacy guard,
+// v0.4.5: task categories, smart rules, exceptions, privacy guard,
 // token dedicated IP. Automation OFF by default; exceptions warn loudly.
 function load<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; }
@@ -25,7 +25,7 @@ export function CategoriesPanel({ lang, locations }: { lang: Lang; locations: an
   return <section className="module">
     <div className="module-title"><div><h2>{es ? "Categorías y reglas inteligentes" : "Categories & smart rules"}</h2>
       <p>{es ? "Streaming / juegos / torrent / servidor propio. Etiqueta ≠ garantía." : "Streaming / gaming / torrenting / owner-operated lists. A label is not a guarantee."}</p></div>
-      <span className="data-tag">v0.4.4</span></div>
+      <span className="data-tag">v0.4.5</span></div>
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
       {CATEGORIES.map(c => <button key={c.id} className="outline" aria-pressed={cat === c.id}
         onClick={() => setCat(c.id)}>{es ? c.labelEs : c.label}</button>)}

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
 namespace Wicked.Core.Engine;
@@ -20,6 +21,9 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger)
 {
     private readonly object _gate = new();
     private Process? _tor;
+    private Process? _openVpn;
+    private string _openVpnState = "stopped"; // stopped|starting|ready|faulted|not-bundled|invalid
+    private string _awgState = "stopped";
     private int _bootstrapPercent;
     private string _torState = "stopped"; // stopped|starting|ready|faulted|not-bundled
 
@@ -104,7 +108,8 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger)
     {
         var dir = Path.Combine(AppContext.BaseDirectory, "engines");
         string Has(string file) => File.Exists(Path.Combine(dir, file)) ? "bundled" : "missing";
-        return $"shadowsocks:{Has("sslocal.exe")},xray:{Has("xray.exe")},hysteria:{Has("hysteria.exe")}";
+        return $"shadowsocks:{Has("sslocal.exe")},xray:{Has("xray.exe")},hysteria:{Has("hysteria.exe")}," +
+               $"openvpn:{Has(Path.Combine("openvpn", "openvpn.exe"))},amneziawg:{Has(Path.Combine("amneziawg", "amneziawg.exe"))}";
     }
 
     public static string ParseWarpStatus(string output)
@@ -273,8 +278,235 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger)
         }
     }
 
+
+    // ---- OpenVPN (bundled official openvpn.exe, WinTun, script hooks off) -
+    public string StartOpenVpn(string? config)
+    {
+        lock (_gate)
+        {
+            if (_openVpn is { HasExited: false }) return _openVpnState;
+            var exe = Path.Combine(AppContext.BaseDirectory, "engines", "openvpn", "openvpn.exe");
+            if (!File.Exists(exe)) { _openVpnState = "not-bundled"; return _openVpnState; }
+            var text = config ?? string.Empty;
+            // Mirror src/lib/methods2.ts: refuse script/plugin hooks + TAP/DCO
+            // (drivers we do not install); require remote + CA.
+            if (text.Length is 0 or > 12000 ||
+                Regex.IsMatch(text, @"^\s*(up|down|plugin|script-security|management)\b", RegexOptions.Multiline) ||
+                Regex.IsMatch(text, @"^\s*windows-driver\s+(tap-windows6|ovpn-dco)", RegexOptions.Multiline) ||
+                !Regex.IsMatch(text, @"^\s*remote\s+[a-zA-Z0-9.-]+\s+\d{1,5}", RegexOptions.Multiline) ||
+                !(text.Contains("<ca>") || Regex.IsMatch(text, @"^\s*ca\s+\S+", RegexOptions.Multiline)))
+            { _openVpnState = "invalid"; return _openVpnState; }
+            var dir = Path.Combine(Environment.GetFolderPath(
+                Environment.SpecialFolder.CommonApplicationData), "WickedVpn", "openvpn");
+            Directory.CreateDirectory(dir);
+            var confPath = Path.Combine(dir, "client.ovpn");
+            var final = text.TrimEnd() + "\nwindows-driver wintun\n";
+            File.WriteAllText(confPath, final);
+            var start = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+                WorkingDirectory = Path.GetDirectoryName(exe)!,
+            };
+            start.ArgumentList.Add("--config"); start.ArgumentList.Add(confPath);
+            start.ArgumentList.Add("--script-security"); start.ArgumentList.Add("0");
+            start.ArgumentList.Add("--verb"); start.ArgumentList.Add("3");
+            _openVpnState = "starting";
+            _openVpn = Process.Start(start);
+            if (_openVpn is null) { _openVpnState = "faulted"; return _openVpnState; }
+            _openVpn.OutputDataReceived += (_, e) => OnOpenVpnLog(e.Data);
+            _openVpn.ErrorDataReceived += (_, e) => OnOpenVpnLog(e.Data);
+            _openVpn.BeginOutputReadLine(); _openVpn.BeginErrorReadLine();
+            logger.LogInformation("Bundled openvpn.exe started (WinTun, script-security 0).");
+            return _openVpnState;
+        }
+    }
+    private void OnOpenVpnLog(string? line)
+    {
+        if (string.IsNullOrEmpty(line)) return;
+        lock (_gate)
+        {
+            if (line.Contains("Initialization Sequence Completed")) _openVpnState = "ready";
+            else if (line.Contains("AUTH_FAILED") || line.Contains("TLS Error")) _openVpnState = "faulted";
+        }
+    }
+    public string OpenVpnStatus()
+    {
+        lock (_gate)
+        {
+            if (_openVpn is { HasExited: true } && _openVpnState is "starting" or "ready")
+                _openVpnState = "faulted";
+            return _openVpnState;
+        }
+    }
+    public string StopOpenVpn()
+    {
+        lock (_gate)
+        {
+            try { if (_openVpn is { HasExited: false }) _openVpn.Kill(entireProcessTree: true); }
+            catch (Exception ex) { logger.LogWarning("openvpn stop failed: {ExceptionType}", ex.GetType().Name); }
+            _openVpn?.Dispose(); _openVpn = null; _openVpnState = "stopped";
+            try
+            {
+                var conf = Path.Combine(Environment.GetFolderPath(
+                    Environment.SpecialFolder.CommonApplicationData), "WickedVpn", "openvpn", "client.ovpn");
+                if (File.Exists(conf)) File.Delete(conf);
+            } catch { /* best effort: config may hold keys, retry next stop */ }
+            return _openVpnState;
+        }
+    }
+
+    // ---- AmneziaWG (bundled official amneziawg.exe tunnel service) -------
+    public async Task<string> StartAmneziaAsync(string? config, CancellationToken cancellationToken)
+    {
+        var exe = Path.Combine(AppContext.BaseDirectory, "engines", "amneziawg", "amneziawg.exe");
+        if (!File.Exists(exe)) { lock (_gate) _awgState = "not-bundled"; return "not-bundled"; }
+        var text = config ?? string.Empty;
+        if (text.Length is 0 or > 8192 ||
+            Regex.IsMatch(text, @"^\s*(PreUp|PostUp|PreDown|PostDown)\s*=", RegexOptions.Multiline) ||
+            !text.Contains("[Interface]") || !text.Contains("[Peer]") ||
+            !Regex.IsMatch(text, @"^\s*Endpoint\s*=\s*\S+:\d{1,5}", RegexOptions.Multiline))
+        { lock (_gate) _awgState = "invalid"; return "invalid"; }
+        var dir = Path.Combine(Environment.GetFolderPath(
+            Environment.SpecialFolder.CommonApplicationData), "WickedVpn", "amneziawg");
+        Directory.CreateDirectory(dir);
+        var confPath = Path.Combine(dir, "WickedAWG.conf");
+        await File.WriteAllTextAsync(confPath, text, cancellationToken);
+        try
+        {
+            await RunCaptureAsync(exe, $"/installtunnelservice \"{confPath}\"",
+                TimeSpan.FromSeconds(30), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("amneziawg install failed: {ExceptionType}", ex.GetType().Name);
+            lock (_gate) _awgState = "faulted"; return "faulted";
+        }
+        finally { try { File.Delete(confPath); } catch { } }
+        lock (_gate) _awgState = "starting";
+        return await AmneziaStatusAsync(cancellationToken);
+    }
+    public async Task<string> AmneziaStatusAsync(CancellationToken cancellationToken)
+    {
+        var awg = Path.Combine(AppContext.BaseDirectory, "engines", "amneziawg", "awg.exe");
+        if (!File.Exists(awg)) return "not-bundled";
+        try
+        {
+            var output = await RunCaptureAsync(awg, "show WickedAWG latest-handshakes",
+                TimeSpan.FromSeconds(5), cancellationToken);
+            // Ready only with a real nonzero handshake timestamp.
+            var ready = output.Split('\n').Any(l =>
+            {
+                var parts = l.Trim().Split('\t', ' ');
+                return parts.Length >= 2 && long.TryParse(parts[^1], out var ts) && ts > 0;
+            });
+            lock (_gate) _awgState = ready ? "ready" : (_awgState == "stopped" ? "stopped" : "starting");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            lock (_gate) { if (_awgState != "stopped") _awgState = "faulted"; }
+        }
+        lock (_gate) return _awgState;
+    }
+    public async Task<string> StopAmneziaAsync(CancellationToken cancellationToken)
+    {
+        var exe = Path.Combine(AppContext.BaseDirectory, "engines", "amneziawg", "amneziawg.exe");
+        if (File.Exists(exe))
+        {
+            try { await RunCaptureAsync(exe, "/uninstalltunnelservice WickedAWG",
+                TimeSpan.FromSeconds(30), cancellationToken); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            { logger.LogWarning("amneziawg uninstall failed: {ExceptionType}", ex.GetType().Name); }
+        }
+        lock (_gate) _awgState = "stopped";
+        return "stopped";
+    }
+
+    // ---- IKEv2 / SSTP (Windows native RAS, fixed PowerShell) -------------
+    // LayerConfig JSON: {"kind":"ikev2|sstp","host":..,"username":..,"password":..}
+    // Password crosses the ACL'd pipe only; never logged/stored/echoed.
+    public async Task<string> NativeConnectAsync(string? layerConfig, CancellationToken cancellationToken)
+    {
+        string kind, host, username, password;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(layerConfig ?? "{}");
+            var r = doc.RootElement;
+            kind = r.GetProperty("kind").GetString() ?? "";
+            host = r.GetProperty("host").GetString() ?? "";
+            username = r.GetProperty("username").GetString() ?? "";
+            password = r.GetProperty("password").GetString() ?? "";
+        }
+        catch { return "invalid"; }
+        if (!ValidNative(kind, host, username, password)) return "invalid";
+        var name = kind == "ikev2" ? "WickedIKEv2" : "WickedSSTP";
+        var tunnel = kind == "ikev2" ? "Ikev2" : "Sstp";
+        // All values validated above; single-quote escape as belt-and-braces.
+        static string Q(string v) => "'" + v.Replace("'", "''") + "'";
+        var script =
+            $"$ErrorActionPreference='Stop';" +
+            $"if (Get-VpnConnection -Name {Q(name)} -ErrorAction SilentlyContinue) " +
+            $"{{ Set-VpnConnection -Name {Q(name)} -ServerAddress {Q(host)} -TunnelType {tunnel} -EncryptionLevel Required -Force }} " +
+            $"else {{ Add-VpnConnection -Name {Q(name)} -ServerAddress {Q(host)} -TunnelType {tunnel} -EncryptionLevel Required -AuthenticationMethod Eap -RememberCredential:$false -Force }};" +
+            $"$out = rasdial {Q(name)} {Q(username)} $env:WICKED_NATIVE_PW 2>&1 | Out-String;" +
+            $"if ($out -match 'Successfully connected') {{ 'connected' }} else {{ 'faulted' }}";
+        try
+        {
+            var output = await RunPowerShellAsync(script, TimeSpan.FromSeconds(60), cancellationToken, password);
+            return output.Contains("connected") && !output.Contains("faulted") ? "connected" : "faulted";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("native VPN connect failed: {ExceptionType}", ex.GetType().Name);
+            return "faulted";
+        }
+    }
+    public async Task<string> NativeStatusAsync(string? kind, CancellationToken cancellationToken)
+    {
+        if (kind is not ("ikev2" or "sstp")) return "invalid";
+        var name = kind == "ikev2" ? "WickedIKEv2" : "WickedSSTP";
+        try
+        {
+            var output = await RunPowerShellAsync(
+                $"(Get-VpnConnection -Name '{name}' -ErrorAction SilentlyContinue).ConnectionStatus",
+                TimeSpan.FromSeconds(15), cancellationToken);
+            var s = output.Trim().ToLowerInvariant();
+            return s is "connected" or "disconnected" or "connecting" ? s : "disconnected";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return "faulted"; }
+    }
+    public async Task<string> NativeDisconnectAsync(string? kind, CancellationToken cancellationToken)
+    {
+        if (kind is not ("ikev2" or "sstp")) return "invalid";
+        var name = kind == "ikev2" ? "WickedIKEv2" : "WickedSSTP";
+        try
+        {
+            await RunPowerShellAsync($"rasdial '{name}' /disconnect 2>&1 | Out-Null; 'disconnected'",
+                TimeSpan.FromSeconds(30), cancellationToken);
+            return await NativeStatusAsync(kind, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return "faulted"; }
+    }
+    private static bool ValidNative(string kind, string host, string username, string password) =>
+        kind is "ikev2" or "sstp" &&
+        Regex.IsMatch(host, @"^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$") && host.Contains('.') &&
+        Regex.IsMatch(username, @"^[^\s'""`$;|&<>]{1,128}$") &&
+        password.Length is >= 1 and <= 256;
+    private static Task<string> RunPowerShellAsync(string script, TimeSpan timeout,
+        CancellationToken cancellationToken, string? passwordEnv = null)
+    {
+        // Fixed system PowerShell path, never PATH. Password (if any) rides
+        // the child environment, never the command line / process list.
+        var exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
+            "WindowsPowerShell", "v1.0", "powershell.exe");
+        return RunCaptureAsync(exe,
+            $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"{script.Replace("\"", "\\\"")}\"",
+            timeout, cancellationToken, passwordEnv);
+    }
+
     private static async Task<string> RunCaptureAsync(
-        string exe, string arguments, TimeSpan timeout, CancellationToken cancellationToken)
+        string exe, string arguments, TimeSpan timeout, CancellationToken cancellationToken,
+        string? passwordEnv = null)
     {
         var start = new ProcessStartInfo(exe, arguments)
         {
@@ -283,6 +515,7 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger)
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+        if (passwordEnv is not null) start.Environment["WICKED_NATIVE_PW"] = passwordEnv;
         using var process = Process.Start(start)
             ?? throw new InvalidOperationException("process failed to start");
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
