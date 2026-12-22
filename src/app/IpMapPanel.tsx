@@ -1,0 +1,142 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Gauge, MapPin, ShieldCheck } from "lucide-react";
+import type { Lang } from "../lib/enhance2";
+import { LOCATION_COORDS, project } from "../lib/enhance3";
+import { IP_LOOKUP_ENDPOINTS, IP_LOOKUP_PRIVACY_NOTE, parseIpLookup, pinFor, arcPath,
+  ipHideVerdict, locationMatch, privacyVerdict, fastestServer, speedTuning,
+  EXTRA_METHODS, parseProxyUri, t7, type IpInfo } from "../lib/ipmap";
+
+type Loc = { id: string; city: string; country: string; latency: number; load: number; sample: boolean };
+const loadInfo = (key: string): IpInfo | null => {
+  try { const v = JSON.parse(localStorage.getItem(key) || "null"); return v && v.ip ? v : null; } catch { return null; }
+};
+
+export function IpMapPanel({ lang, phase, locations, selected, onSelect }: {
+  lang: Lang; phase: string; locations: Loc[]; selected: string; onSelect: (l: any) => void;
+}) {
+  const connected = phase === "connected";
+  const [before, setBefore] = useState<IpInfo | null>(() => loadInfo("wicked.ipBefore"));
+  const [after, setAfter] = useState<IpInfo | null>(() => loadInfo("wicked.ipAfter"));
+  const [auto, setAuto] = useState(() => localStorage.getItem("wicked.ipAutoCheck") === "1"); // OFF by default
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [uri, setUri] = useState("");
+  const prevPhase = useRef(phase);
+
+  const check = useCallback(async () => {
+    setBusy(true); setMsg("");
+    for (const ep of IP_LOOKUP_ENDPOINTS) {
+      try {
+        const r = await fetch(ep.url, { cache: "no-store" });
+        if (!r.ok) continue;
+        const info = parseIpLookup(await r.json(), ep.id);
+        if (!info) continue;
+        if (connected) { setAfter(info); localStorage.setItem("wicked.ipAfter", JSON.stringify(info)); }
+        else { setBefore(info); setAfter(info);
+          localStorage.setItem("wicked.ipBefore", JSON.stringify(info));
+          localStorage.setItem("wicked.ipAfter", JSON.stringify(info)); }
+        setMsg(`Checked via ${ep.note} at ${new Date(info.at).toLocaleTimeString()}.`);
+        setBusy(false); return;
+      } catch { /* try next endpoint */ }
+    }
+    setMsg("IP lookup failed (offline or service down) — location unknown, nothing faked.");
+    setBusy(false);
+  }, [connected]);
+
+  // Auto-check only if user turned it ON; fires on connect/disconnect change.
+  useEffect(() => {
+    if (auto && prevPhase.current !== phase && (phase === "connected" || phase === "disconnected")) void check();
+    prevPhase.current = phase;
+  }, [phase, auto, check]);
+
+  const verdict = ipHideVerdict(before, after, connected);
+  const picked = locations.find(l => `${l.city}, ${l.country}` === selected) ?? null;
+  const match = locationMatch(after, picked);
+  const leakStatus = (name: string) => {
+    try { const r = JSON.parse(localStorage.getItem("wicked.leakResults") || "[]");
+      return Array.isArray(r) ? (r.find((x: any) => x.check === name)?.status ?? "not-run") : "not-run"; }
+    catch { return "not-run"; }
+  };
+  const privacy = privacyVerdict({ ip: verdict.verdict, dns: leakStatus("dns"),
+    webrtc: leakStatus("webrtc"), ipv6: leakStatus("ipv6"), killSwitchProven: false });
+  const fast = fastestServer(locations.map(l => ({ ...l, latencyMs: l.latency, loadPct: l.load })));
+  const tuning = speedTuning({ nat: true });
+  const uriResult = uri.trim() ? parseProxyUri(uri) : null;
+  const bPin = before ? pinFor(before) : null, aPin = after ? pinFor(after) : null;
+  const pickedCoords = picked ? LOCATION_COORDS[picked.id] : null;
+  const pPin = pickedCoords ? project(pickedCoords.lat, pickedCoords.lon) : null;
+
+  return <>
+    <section className="module"><div className="module-title"><div>
+      <h2><MapPin size={17}/> {t7(lang, "title")}</h2>
+      <p>{connected ? "Connected — pin shows where your exit IP is located." : "Not connected — pin shows your real IP location. Connect, then check again to see it move."}</p></div>
+      <span className="data-tag">{after ? `EXIT: ${after.city.toUpperCase()}, ${after.countryCode}` : "NOT CHECKED"}</span></div>
+      <svg viewBox="0 0 100 50" role="img" aria-label={t7(lang, "title")}
+        style={{ width: "100%", background: "rgba(127,127,127,.12)", borderRadius: 12 }}>
+        {[0, 12.5, 25, 37.5].map(y => <line key={y} x1="0" x2="100" y1={y} y2={y} stroke="rgba(127,127,127,.3)" strokeWidth=".2"/>)}
+        {[0, 25, 50, 75, 100].map(x => <line key={x} y1="0" y2="50" x1={x} x2={x} stroke="rgba(127,127,127,.3)" strokeWidth=".2"/>)}
+        {locations.filter(l => LOCATION_COORDS[l.id]).map(l => { const c = LOCATION_COORDS[l.id]; const p = project(c.lat, c.lon);
+          return <circle key={l.id} cx={p.x} cy={p.y / 2} r=".7" fill="rgba(127,127,127,.7)" style={{ cursor: "pointer" }}
+            onClick={() => onSelect(l)}><title>{l.city}, {l.country}{l.sample ? " (sample)" : ""} — click to select</title></circle>; })}
+        {bPin && aPin && before!.ip !== after!.ip &&
+          <path d={arcPath(bPin, aPin)} fill="none" stroke="#3fb950" strokeWidth=".45" strokeDasharray="1.4 1"/>}
+        {pPin && <g><circle cx={pPin.x} cy={pPin.y / 2} r="1.5" fill="none" stroke="#d29922" strokeWidth=".45">
+          <title>Selected: {picked!.city}, {picked!.country}</title></circle></g>}
+        {bPin && <g><circle cx={bPin.x} cy={bPin.y / 2} r="1.15" fill="#8b949e"/>
+          <text x={bPin.x + 1.7} y={bPin.y / 2 + .8} fontSize="2.3" fill="currentColor">{before!.city} (real)</text></g>}
+        {aPin && after!.ip !== before?.ip && <g>
+          <circle cx={aPin.x} cy={aPin.y / 2} r="1.7" fill="#3fb950" opacity=".35"/>
+          <circle cx={aPin.x} cy={aPin.y / 2} r="1.15" fill="#3fb950"/>
+          <text x={aPin.x + 1.7} y={aPin.y / 2 + .8} fontSize="2.3" fill="currentColor">{after!.city} (exit)</text></g>}
+      </svg>
+      <div className="setting-row"><div><b>{t7(lang, "before")}</b>
+        <small>{before ? `${before.ip} · ${before.city}, ${before.region} ${before.country} · ${before.isp}` : "Not checked yet — check while disconnected."}</small></div></div>
+      <div className="setting-row"><div><b>{t7(lang, "after")}</b>
+        <small>{after ? `${after.ip} · ${after.city}, ${after.region} ${after.country} · ${after.isp} ${after.asn}` : "Not checked yet."}</small></div></div>
+      <div className="module-foot"><ShieldCheck size={14}/> <b>{verdict.verdict.toUpperCase()}</b> — {verdict.detail}</div>
+      <div className="module-foot"><MapPin size={14}/> {match.detail}</div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+        <button className="primary-action" style={{ width: "auto" }} disabled={busy} onClick={() => void check()}>
+          {busy ? "Checking…" : t7(lang, "check")}</button>
+        <button className="outline" style={{ width: "auto", marginTop: 0 }} onClick={() => {
+          setBefore(null); setAfter(null);
+          localStorage.removeItem("wicked.ipBefore"); localStorage.removeItem("wicked.ipAfter");
+        }}>Clear saved IPs</button>
+      </div>
+      <div className="setting-row"><div><b>{t7(lang, "auto")}</b><small>OFF by default. {IP_LOOKUP_PRIVACY_NOTE}</small></div>
+        <button className={auto ? "switch-control on" : "switch-control"} aria-pressed={auto}
+          aria-label="Toggle auto IP check" onClick={() => setAuto(v => {
+            localStorage.setItem("wicked.ipAutoCheck", v ? "0" : "1"); return !v; })}><i/></button></div>
+      {msg && <div className="module-foot">{msg}</div>}
+    </section>
+
+    <section className="module"><div className="module-title"><div>
+      <h2><ShieldCheck size={17}/> {t7(lang, "privacy")} — {privacy.score}/100 ({privacy.grade})</h2>
+      <p>Points only for proven checks. Run DNS/WebRTC/IPv6 leak checks in Security to raise the score honestly.</p></div></div>
+      {privacy.lines.map(l => <div className="setting-row" key={l}><div><small>{l}</small></div></div>)}
+    </section>
+
+    <section className="module"><div className="module-title"><div>
+      <h2><Gauge size={17}/> {t7(lang, "speed")}</h2><p>{fast.note}</p></div></div>
+      {fast.ranked.slice(0, 5).map((l, i) => <div className="setting-row" key={l.id}>
+        <div><b>#{i + 1} {l.city}, {l.country}{l.sample ? " (sample)" : ""}</b>
+        <small>{l.latencyMs} ms · {l.loadPct}% load</small></div>
+        <button className="outline" style={{ width: "auto", marginTop: 0 }}
+          onClick={() => onSelect(locations.find(x => x.id === l.id))}>Select</button></div>)}
+      {tuning.notes.map(n => <div className="setting-row" key={n}><div><small>{n}</small></div></div>)}
+    </section>
+
+    <section className="module"><div className="module-title"><div>
+      <h2>More connection methods</h2>
+      <p>Validated imports/preferences — only WireGuard tunnels today, nothing fakes a connection.</p></div></div>
+      {EXTRA_METHODS.map(m => <div className="setting-row" key={m.id}>
+        <div><b>{m.name}</b><small>{m.transport} · {m.status} — {m.note}</small></div></div>)}
+      <label style={{ display: "block", marginTop: 10 }}>VLESS / HYSTERIA2 / TUIC URI
+        <input value={uri} aria-label="Proxy URI" placeholder="vless://uuid@host:443?security=reality#name"
+          onChange={e => setUri(e.target.value)} style={{ width: "100%" }}/></label>
+      {uriResult && <div className="module-foot">{uriResult.ok
+        ? `Valid ${uriResult.protocol} → ${uriResult.host}:${uriResult.port} (${uriResult.security}). Engine not bundled yet — config validated only.`
+        : `Refused: ${uriResult.error}`}</div>}
+    </section>
+  </>;
+}
