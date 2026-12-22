@@ -169,6 +169,67 @@ jobs:
           }
           Write-Host "Bundled official Tor Expert Bundle $version tor.exe (SHA-256 verified)."
 
+      - name: Bundle pinned Shadowsocks/Xray/Hysteria engines (SHA-256)
+        shell: pwsh
+        run: |
+          # v0.4.2: official engine binaries, version+SHA-256 pinned in
+          # src/lib/engines.ts; build fails on any mismatch. Client only.
+          New-Item -ItemType Directory -Force "service-publish/engines" | Out-Null
+          function Fetch-Pinned($url, $file, $expectedSha256) {
+            $dest = Join-Path $env:RUNNER_TEMP $file
+            Invoke-WebRequest -Uri $url -OutFile $dest
+            $actual = (Get-FileHash -Algorithm SHA256 $dest).Hash.ToLowerInvariant()
+            if ($actual -ne $expectedSha256) { throw "$file SHA-256 mismatch: $actual" }
+            return $dest
+          }
+          $ss = Fetch-Pinned "https://github.com/shadowsocks/shadowsocks-rust/releases/download/v1.25.0/shadowsocks-v1.25.0.x86_64-pc-windows-msvc.zip" "shadowsocks.zip" "882151ea5c52941d4a3360ebd12c74c6d6bd1b599596089ef1811b379c705666"
+          Expand-Archive $ss -DestinationPath "$env:RUNNER_TEMP/ss-extract" -Force
+          Copy-Item "$env:RUNNER_TEMP/ss-extract/sslocal.exe" "service-publish/engines/sslocal.exe" -Force
+          $xray = Fetch-Pinned "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip" "xray.zip" "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d"
+          Expand-Archive $xray -DestinationPath "$env:RUNNER_TEMP/xray-extract" -Force
+          foreach ($f in @("xray.exe","geoip.dat","geosite.dat","LICENSE")) {
+            Copy-Item "$env:RUNNER_TEMP/xray-extract/$f" "service-publish/engines/$f" -Force
+          }
+          $hy = Fetch-Pinned "https://github.com/apernet/hysteria/releases/download/app%2Fv2.14.1/hysteria-windows-amd64.exe" "hysteria.exe" "e7548e893a8af8e50126595795641201433ba820907ba63e8fd931899b39b84a"
+          Copy-Item $hy "service-publish/engines/hysteria.exe" -Force
+          Write-Host "Bundled pinned engines: sslocal + xray + hysteria (SHA-256 verified)."
+
+      - name: Bundle pinned OpenVPN + AmneziaWG engines (SHA-256)
+        shell: pwsh
+        run: |
+          # v0.4.5: official MSIs extracted (not installed), version+SHA-256
+          # pinned in src/lib/methods2.ts; build fails on any mismatch.
+          function Fetch-PinnedMsi($url, $file, $expectedSha256) {
+            $dest = Join-Path $env:RUNNER_TEMP $file
+            Invoke-WebRequest -Uri $url -OutFile $dest
+            $actual = (Get-FileHash -Algorithm SHA256 $dest).Hash.ToLowerInvariant()
+            if ($actual -ne $expectedSha256) { throw "$file SHA-256 mismatch: $actual" }
+            $extract = Join-Path $env:RUNNER_TEMP ($file + "-extract")
+            $proc = Start-Process msiexec -ArgumentList "/a `"$dest`" /qn TARGETDIR=`"$extract`"" -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "msiexec extract failed for $file : $($proc.ExitCode)" }
+            return $extract
+          }
+          $ovpn = Fetch-PinnedMsi "https://swupdate.openvpn.org/community/releases/OpenVPN-2.7.10-I001-amd64.msi" "openvpn.msi" "77b20c83628280422ca04d8979ff61e5871592283231b258eec63afd1e8f3bc3"
+          $ovpnExe = Get-ChildItem $ovpn -Recurse -Filter openvpn.exe | Select-Object -First 1
+          if (-not $ovpnExe) { throw "openvpn.exe not found in MSI extract" }
+          New-Item -ItemType Directory -Force "service-publish/engines/openvpn" | Out-Null
+          Copy-Item $ovpnExe.FullName "service-publish/engines/openvpn/openvpn.exe" -Force
+          foreach ($dll in Get-ChildItem $ovpnExe.DirectoryName -Filter *.dll) {
+            Copy-Item $dll.FullName "service-publish/engines/openvpn/$($dll.Name)" -Force
+          }
+          # OpenVPN uses the bundled WinTun driver (no TAP/DCO install).
+          Copy-Item "service-publish/wintun.dll" "service-publish/engines/openvpn/wintun.dll" -Force
+          $awg = Fetch-PinnedMsi "https://github.com/amnezia-vpn/amneziawg-windows-client/releases/download/2.0.1/amneziawg-amd64-2.0.1.msi" "amneziawg.msi" "a0fa81022a6e0204b67c92f0046aaebac923bf6ffc786f503c5acff483807b4a"
+          $awgExe = Get-ChildItem $awg -Recurse -Filter amneziawg.exe | Select-Object -First 1
+          if (-not $awgExe) { throw "amneziawg.exe not found in MSI extract" }
+          New-Item -ItemType Directory -Force "service-publish/engines/amneziawg" | Out-Null
+          foreach ($name in @("amneziawg.exe","awg.exe")) {
+            $file = Join-Path $awgExe.DirectoryName $name
+            if (-not (Test-Path $file)) { throw "$name missing beside amneziawg.exe" }
+            Copy-Item $file "service-publish/engines/amneziawg/$name" -Force
+          }
+          Write-Host "Bundled pinned OpenVPN 2.7.10 + AmneziaWG 2.0.1 (SHA-256 verified)."
+
       - name: Decode app icon
         run: node scripts/decode-icon.cjs
 
