@@ -176,9 +176,15 @@ public sealed class WfpKillSwitch(ILogger<WfpKillSwitch> logger) : IKillSwitch
                     foreach (var key in AllFilterKeys)
                         DeleteFilterIfPresent(engine, key);
                     if (SubLayerExists(engine))
-                        Check(FwpmSubLayerDeleteByKey0(engine, ref SubLayerKey), "FwpmSubLayerDeleteByKey0");
+                    {
+                        var subLayerKey = SubLayerKey;
+                        Check(FwpmSubLayerDeleteByKey0(engine, ref subLayerKey), "FwpmSubLayerDeleteByKey0");
+                    }
                     if (ProviderExists(engine))
-                        Check(FwpmProviderDeleteByKey0(engine, ref ProviderKey), "FwpmProviderDeleteByKey0");
+                    {
+                        var providerKey = ProviderKey;
+                        Check(FwpmProviderDeleteByKey0(engine, ref providerKey), "FwpmProviderDeleteByKey0");
+                    }
                 });
 
                 foreach (var key in AllFilterKeys)
