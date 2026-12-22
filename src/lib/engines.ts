@@ -91,11 +91,28 @@ export function parseWarpActionResult(detail: string): { state: string; proven: 
 }
 
 // ---- Psiphon / Lantern detection (official apps only) --------------------
+// v0.5.4: detection for every official-app path in the chooser. Fixed
+// Program Files paths only (never PATH); not-found can mean portable/
+// per-user install — the UI says so, it never claims "not installed" as fact.
+const detectNote = (name: string) =>
+  `Official ${name} app only — detection checks fixed install paths; Wicked never bundles, drives, or resells it. Own use only.`;
 export const DETECTABLE_APPS = [
   { id: "psiphon", name: "Psiphon", url: "https://psiphon.ca/",
     note: "Free, no account, official app only. Detection checks fixed install paths; Wicked never bundles, drives, or resells Psiphon. Own use on censored networks; provider can see traffic metadata — not a no-logs VPN." },
   { id: "lantern", name: "Lantern", url: "https://lantern.io/",
     note: "Free tier official app only, data-capped. Detection checks fixed install paths; never bundled/driven/resold by Wicked. Own use only." },
+  { id: "proton", name: "Proton VPN", url: "https://account.protonvpn.com/downloads", note: detectNote("Proton VPN") },
+  { id: "windscribe", name: "Windscribe", url: "https://windscribe.com/", note: detectNote("Windscribe") },
+  { id: "tunnelbear", name: "TunnelBear", url: "https://www.tunnelbear.com/", note: detectNote("TunnelBear") },
+  { id: "privado", name: "PrivadoVPN", url: "https://privadovpn.com/", note: detectNote("PrivadoVPN") },
+  { id: "amnezia", name: "AmneziaVPN", url: "https://amnezia.org/", note: detectNote("AmneziaVPN") },
+  { id: "urnetwork", name: "URnetwork", url: "https://ur.io/", note: detectNote("URnetwork") },
+  { id: "outline", name: "Outline", url: "https://getoutline.org/", note: detectNote("Outline") },
+  { id: "tailscale", name: "Tailscale", url: "https://tailscale.com/", note: detectNote("Tailscale") },
+  { id: "netbird", name: "NetBird", url: "https://netbird.io/", note: detectNote("NetBird") },
+  { id: "zerotier", name: "ZeroTier", url: "https://www.zerotier.com/", note: detectNote("ZeroTier") },
+  { id: "softether", name: "SoftEther VPN Client", url: "https://www.softether.org/", note: detectNote("SoftEther") },
+  { id: "i2p", name: "I2P", url: "https://geti2p.net/", note: detectNote("I2P") },
 ] as const;
 export function parseAppsDetect(detail: string): { id: string; installed: boolean }[] {
   // Service detail format: "psiphon:installed,lantern:not-found" (no paths/user data).

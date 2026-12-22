@@ -28,8 +28,11 @@ test("warp actions: official cli only, result never faked", () => {
   assert.equal(parseWarpActionResult("garbage").state, "unknown");
 });
 test("psiphon/lantern detection parse + honest notes", () => {
-  assert.deepEqual(parseAppsDetect("psiphon:installed,lantern:not-found"),
+  const parsed = parseAppsDetect("psiphon:installed,lantern:not-found,tailscale:installed");
+  assert.deepEqual(parsed.slice(0, 2),
     [{ id: "psiphon", installed: true }, { id: "lantern", installed: false }]);
+  assert.equal(parsed.find(a => a.id === "tailscale").installed, true);
+  assert.ok(DETECTABLE_APPS.length >= 14, `detectable ${DETECTABLE_APPS.length}`);
   assert.ok(DETECTABLE_APPS.every(a => /never|official/i.test(a.note)));
 });
 test("engines pinned in lib + CI, status parse", () => {

@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { FREE_TUNNELS, FREE_TUNNEL_FALLBACK, TUNNEL_GROUPS, REDISTRIBUTION_WARNING, CONNECTION_PRIORITY, ENGINE_ARCHITECTURE, validateImport, t14, type FreeTunnel } from "../lib/freetunnels";
 import { parseAppsDetect } from "../lib/engines";
+import { tunnelHealth, t15 } from "../lib/health";
+import { IP_LOOKUP_ENDPOINTS, parseIpLookup, type IpInfo } from "../lib/ipmap";
 import type { Lang } from "../lib/enhance2";
 
 // v0.5.3: every free tunnel is a real, clickable path — import+connect via
@@ -11,6 +13,8 @@ export function FreeConnectPanel({ lang, onGoSettings }: { lang: Lang; onGoSetti
   const [busy, setBusy] = useState("");
   const [openSteps, setOpenSteps] = useState<string>("");
   const [keys, setKeys] = useState<Record<string, string>>({});
+  const [beforeIp, setBeforeIp] = useState<IpInfo | null>(null);
+  const [health, setHealth] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const pending = useRef<FreeTunnel | null>(null);
 
@@ -54,10 +58,10 @@ export function FreeConnectPanel({ lang, onGoSettings }: { lang: Lang; onGoSetti
       const fn = bridge()?.appsDetect;
       if (!fn) throw new Error("Detection bridge unavailable — install the current EXE, or use the official page link.");
       const r: any = await fn();
-      const found = parseAppsDetect(r?.detail ?? "").find(a => a.id === t.id);
+      const found = parseAppsDetect(r?.detail ?? "").find(a => a.id === (t.detectId ?? t.id));
       setMsg(found?.installed
         ? `${t.name} official app is installed — open it and connect there. Wicked never drives or resells it.`
-        : `${t.name} not found in fixed install paths — get it from the official page link, install, then detect again.`);
+        : `${t.name} not found in fixed install paths (portable/per-user installs aren't seen) — get it from the official page link, install, then detect again.`);
     } catch (e: any) { setMsg(e?.message || "Detection failed."); }
     finally { setBusy(""); }
   };
@@ -66,6 +70,32 @@ export function FreeConnectPanel({ lang, onGoSettings }: { lang: Lang; onGoSetti
     const v = validateImport(keys[t.id] ?? "");
     setMsg(v.detail);
     if (v.ok) setKeys(k => ({ ...k, [t.id]: "" })); // don't keep secrets sitting in the UI
+  };
+
+  const lookupIp = async (): Promise<IpInfo> => {
+    for (const ep of IP_LOOKUP_ENDPOINTS) {
+      try {
+        const r = await fetch(ep.url, { cache: "no-store" });
+        const info = parseIpLookup(await r.json(), ep.id);
+        if (info) return info;
+      } catch { /* try next endpoint */ }
+    }
+    throw new Error("IP lookup failed on both services — verdict unknown, nothing faked.");
+  };
+  const saveBefore = async () => {
+    setBusy("health"); setHealth("");
+    try { const info = await lookupIp(); setBeforeIp(info);
+      setHealth(`Before IP saved: ${info.ip} (${info.city}, ${info.country}). Now connect a tunnel, then press check.`);
+    } catch (e: any) { setHealth(e?.message || "Lookup failed."); }
+    finally { setBusy(""); }
+  };
+  const checkHealth = async () => {
+    setBusy("health"); setHealth("");
+    try { const after = await lookupIp();
+      const v = tunnelHealth({ beforeIp: beforeIp?.ip ?? null, afterIp: after.ip, afterCountry: after.country });
+      setHealth(`${v.verdict.toUpperCase()}: ${v.lines.join(" ")}`);
+    } catch (e: any) { setHealth(e?.message || "Lookup failed — verdict unknown."); }
+    finally { setBusy(""); }
   };
 
   const actions = (t: FreeTunnel) => {
@@ -101,8 +131,12 @@ export function FreeConnectPanel({ lang, onGoSettings }: { lang: Lang; onGoSetti
       case "home":
         return <button className="outline" onClick={onGoSettings}>{t14(lang, "homeBtn")}</button>;
       case "guide":
-        return <button className="outline" aria-expanded={openSteps === t.id}
-          onClick={() => setOpenSteps(openSteps === t.id ? "" : t.id)}>{t14(lang, "stepsBtn")}</button>;
+        return <span>
+          <button className="outline" aria-expanded={openSteps === t.id}
+            onClick={() => setOpenSteps(openSteps === t.id ? "" : t.id)}>{t14(lang, "stepsBtn")}</button>
+          {t.detectId && <button className="outline" disabled={busyAll} onClick={() => void detect(t)}>
+            {busy === t.id ? "Working…" : t14(lang, "detect")}</button>}
+        </span>;
     }
   };
 
@@ -113,6 +147,14 @@ export function FreeConnectPanel({ lang, onGoSettings }: { lang: Lang; onGoSetti
     <small role="alert">⚠️ {REDISTRIBUTION_WARNING}</small>
     <small>{ENGINE_ARCHITECTURE}</small>
     <small><b>Priority:</b> {CONNECTION_PRIORITY.map(p => `${p.n}. ${p.label}`).join("  ")}</small>
+    <div className="free-option"><span>
+      <b>{t15(lang, "health")}</b>
+      <small>{t15(lang, "note")}</small>
+      {health && <small role="status">{health}</small>}
+    </span><span>
+      <button className="outline" disabled={busy !== ""} onClick={() => void saveBefore()}>{busy === "health" ? t15(lang, "probing") : t15(lang, "saveBefore")}</button>
+      <button className="outline" disabled={busy !== ""} onClick={() => void checkHealth()}>{busy === "health" ? t15(lang, "probing") : t15(lang, "checkNow")}</button>
+    </span></div>
     {TUNNEL_GROUPS.map(g => <div key={g.id}>
       <b>{lang === "es" ? g.titleEs : g.title} ({FREE_TUNNELS.filter(t => t.group === g.id).length})</b>
       <small style={{ display: "block", opacity: .8 }}>{g.note}</small>
@@ -125,7 +167,7 @@ export function FreeConnectPanel({ lang, onGoSettings }: { lang: Lang; onGoSetti
         {(openSteps === t.id || t.action !== "guide") && <small>{t.steps}</small>}
         <a href={t.url} target="_blank" rel="noreferrer">{t14(lang, "official")} ↗</a>
       </span>
-      <span>{actions(t)}</span>
+      <span>{actions(t)}{t.detectId && t.action !== "guide" && <button className="outline" disabled={busy !== ""} onClick={() => void detect(t)}>{t14(lang, "detect")}</button>}</span>
     </div>)}
     </div>)}
     <input ref={fileRef} type="file" accept=".conf,.ovpn,text/plain" hidden aria-label="Tunnel config file"
