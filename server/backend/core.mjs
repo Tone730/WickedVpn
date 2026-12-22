@@ -51,7 +51,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.3.1",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.3.4",
     accounts: store.accounts.size, directorySample: true,
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -226,7 +226,7 @@ export function serializeStore(store){
     accounts:[...store.accounts.entries()].map(([h,a])=>[h,{...a,deviceIds:[...(a.deviceIds??[])]}]),
     adminLog: store.adminLog??[], servers: store.servers??[], usage: store.usage??[],
     settings: store.settings??{}, outbox: store.outbox??[], peers: store.peers??[], peerRemovals: store.peerRemovals??[],
-    securityEvents: store.securityEvents??[], securityAlerts: store.securityAlerts??[], lockouts: store.lockouts??{}, groups: store.groups??[], invites: store.invites??[] });
+    securityEvents: store.securityEvents??[], securityAlerts: store.securityAlerts??[], lockouts: store.lockouts??{}, groups: store.groups??[], invites: store.invites??[], tickets: store.tickets??[], paymentEvents: store.paymentEvents??[] });
 }
 export function deserializeStore(json){
   const d = typeof json==="string" ? JSON.parse(json) : json;
@@ -234,7 +234,7 @@ export function deserializeStore(json){
   for(const [h,a] of d.accounts??[]) store.accounts.set(h,{...a,deviceIds:new Set(a.deviceIds??[])});
   store.adminLog=d.adminLog??[]; store.servers=d.servers??[]; store.usage=d.usage??[];
   store.settings=d.settings??{}; store.outbox=d.outbox??[]; store.peers=d.peers??[]; store.peerRemovals=d.peerRemovals??[];
-  store.securityEvents=d.securityEvents??[]; store.securityAlerts=d.securityAlerts??[]; store.lockouts=d.lockouts??{}; store.groups=d.groups??[]; store.invites=d.invites??[]; store.persistent=true; return store;
+  store.securityEvents=d.securityEvents??[]; store.securityAlerts=d.securityAlerts??[]; store.lockouts=d.lockouts??{}; store.groups=d.groups??[]; store.invites=d.invites??[]; store.tickets=d.tickets??[]; store.paymentEvents=d.paymentEvents??[]; store.persistent=true; return store;
 }
 // Revenue: MRR estimate from active paid plans (manual grants count, labeled estimate; no payments yet)
 export function revenueStats(store, now=Date.now()){
@@ -279,8 +279,11 @@ export function adminServerAction(store, action, s={}){
   if(action==="toggle"){ srv.enabled=!srv.enabled; logAdmin(store,"server-toggle",s.id,String(srv.enabled)); return {ok:true,server:srv}; }
   return {ok:false,error:"Unknown server action."};
 }
-export function directoryOf(store){
-  const real=(store.servers??[]).filter(s=>s.enabled);
+export function directoryOf(store, now = Date.now()){
+  const real=(store.servers??[]).filter(s=>s.enabled)
+    .map(s=>({...s,status:typeof serverStatus==="function"?serverStatus(s,now):"unknown",
+      loadPct:s.health?.loadPct??null,latencyMs:s.health?.latencyMs??null,peers:s.health?.peers??null}))
+    .sort((a,b)=>(a.loadPct??50)-(b.loadPct??50));
   return real.length?{ok:true,sample:false,locations:real}:{ok:true,sample:true,locations:SAMPLE_DIRECTORY,note:"Sample directory — no real servers yet."};
 }
 // Bandwidth usage (reported by servers/clients; honest: only what is reported)
@@ -770,4 +773,178 @@ export function restoreBackup(store, backup){
   logAdmin(store, "backup-restore", "-", `accounts:${store.accounts.size}`);
   return { ok:true, accounts:store.accounts.size, groups:(store.groups??[]).length,
     note:"Restored. Access tokens from before restore may need re-login (epoch preserved per account)." };
+}
+
+// --- v0.3.4: payment webhooks, server health/load balancing, support tickets ---
+// Payments are OFF until John sets env secrets + checkout links. Webhooks are
+// signature-verified before any grant; grants are idempotent per event id.
+export function verifyStripeWebhook(rawBody, signatureHeader, secret, now = Date.now(), toleranceMs = 5*60*1000){
+  if(!secret) return { ok:false, error:"Stripe webhook secret not configured (STRIPE_WEBHOOK_SECRET)." };
+  const parts = Object.fromEntries(String(signatureHeader||"").split(",").map(p=>p.split("=").map(s=>s.trim())).filter(p=>p.length===2));
+  if(!parts.t || !parts.v1) return { ok:false, error:"Missing Stripe signature." };
+  if(Math.abs(now - Number(parts.t)*1000) > toleranceMs) return { ok:false, error:"Stripe signature timestamp outside tolerance." };
+  const expected = createHmac("sha256", secret).update(`${parts.t}.${rawBody}`).digest("hex");
+  const a=Buffer.from(expected), b=Buffer.from(parts.v1);
+  if(a.length!==b.length || !timingSafeEqual(a,b)) return { ok:false, error:"Invalid Stripe signature." };
+  let event; try{ event=JSON.parse(rawBody); }catch{ return { ok:false, error:"Invalid JSON." }; }
+  return { ok:true, event };
+}
+// PayPal verification is done by PayPal's API (no local secret can verify it).
+export async function verifyPayPalWebhook(event, headers, env = {}, fetchFn = fetch){
+  const id = env.PAYPAL_WEBHOOK_ID, cid = env.PAYPAL_CLIENT_ID, sec = env.PAYPAL_CLIENT_SECRET;
+  if(!id || !cid || !sec) return { ok:false, error:"PayPal webhook not configured (PAYPAL_WEBHOOK_ID/CLIENT_ID/CLIENT_SECRET)." };
+  const base = env.PAYPAL_API_BASE || "https://api-m.paypal.com";
+  try{
+    const tok = await (await fetchFn(base+"/v1/oauth2/token",{method:"POST",
+      headers:{authorization:"Basic "+Buffer.from(cid+":"+sec).toString("base64"),"content-type":"application/x-www-form-urlencoded"},
+      body:"grant_type=client_credentials"})).json();
+    if(!tok.access_token) return { ok:false, error:"PayPal auth failed." };
+    const r = await (await fetchFn(base+"/v1/notifications/verify-webhook-signature",{method:"POST",
+      headers:{authorization:"Bearer "+tok.access_token,"content-type":"application/json"},
+      body:JSON.stringify({auth_algo:headers["paypal-auth-algo"],cert_url:headers["paypal-cert-url"],
+        transmission_id:headers["paypal-transmission-id"],transmission_sig:headers["paypal-transmission-sig"],
+        transmission_time:headers["paypal-transmission-time"],webhook_id:id,webhook_event:event})})).json();
+    return r.verification_status==="SUCCESS" ? { ok:true, event } : { ok:false, error:"PayPal signature verification failed." };
+  }catch(e){ return { ok:false, error:"PayPal verification error: "+e.message }; }
+}
+function paymentRef(obj){
+  // Checkout must carry the admin user id (hash prefix), never the account number:
+  // Stripe: client_reference_id or metadata.wicked_user_id; PayPal: custom_id "userId:plan:days"
+  const meta = obj?.metadata ?? {};
+  let userId = obj?.client_reference_id || meta.wicked_user_id || null;
+  let plan = meta.plan || null, days = Number(meta.days)||30;
+  const custom = obj?.custom_id || obj?.purchase_units?.[0]?.custom_id;
+  if(custom){ const [u,p,d]=String(custom).split(":"); userId=userId||u; plan=plan||p; days=Number(d)||days; }
+  return { userId, plan: ["basic","pro"].includes(plan)?plan:null, days:Math.min(3650,Math.max(1,days)) };
+}
+export function handlePaymentEvent(store, provider, event, now = Date.now()){
+  store.paymentEvents ??= [];
+  const eventId = String(event?.id || "");
+  if(!eventId) return { ok:false, error:"Event has no id." };
+  if(store.paymentEvents.some(e=>e.provider===provider && e.id===eventId))
+    return { ok:true, duplicate:true, note:"Already processed — no double grant." };
+  const type = String(event.type || event.event_type || "");
+  const obj = event.data?.object ?? event.resource ?? {};
+  const grantTypes = ["checkout.session.completed","invoice.paid","PAYMENT.CAPTURE.COMPLETED","BILLING.SUBSCRIPTION.ACTIVATED","BILLING.SUBSCRIPTION.RENEWED"];
+  const revokeTypes = ["customer.subscription.deleted","charge.refunded","BILLING.SUBSCRIPTION.CANCELLED","BILLING.SUBSCRIPTION.SUSPENDED","PAYMENT.CAPTURE.REFUNDED","PAYMENT.CAPTURE.REVERSED"];
+  const rec = { provider, id:eventId, type, at:now, result:"ignored" };
+  if(!grantTypes.includes(type) && !revokeTypes.includes(type)){ store.paymentEvents.push(rec); return { ok:true, ignored:type }; }
+  if(type==="checkout.session.completed" && obj.payment_status && obj.payment_status!=="paid"){
+    rec.result="unpaid"; store.paymentEvents.push(rec); return { ok:true, ignored:"unpaid checkout" }; }
+  const { userId, plan, days } = paymentRef(obj);
+  const [hash, acct] = findAcct(store, userId);
+  if(!acct){ rec.result="user-not-found"; store.paymentEvents.push(rec);
+    securityAlert(store,"payment-unmatched",`${provider} ${type} user:${String(userId||"?").slice(0,12)}`,now);
+    return { ok:false, error:"Payment user not found — admin alerted, no grant." }; }
+  const id = userIdOf(hash);
+  if(grantTypes.includes(type)){
+    if(!plan){ rec.result="no-plan"; store.paymentEvents.push(rec); return { ok:false, error:"Payment has no valid plan (basic/pro) — no grant." }; }
+    acct.status="active"; acct.plan=plan;
+    acct.planExpiresAt = Math.max(now, acct.planExpiresAt||0) + days*864e5;
+    acct.trialPlan=null; acct.trialEndsAt=null; acct.accessEpoch=(acct.accessEpoch??0)+1;
+    rec.result=`granted:${plan}:${days}d`; rec.userId=id;
+    logAdmin(store,"payment-grant",id,`${provider} ${plan} ${days}d`);
+    queueNotification(store,"payment",`${provider} granted ${plan} to ${id}`);
+  } else {
+    acct.plan="none"; acct.planExpiresAt=null; acct.accessEpoch=(acct.accessEpoch??0)+1;
+    removePeersForUser(store,id,"payment-revoked");
+    rec.result="revoked"; rec.userId=id;
+    logAdmin(store,"payment-revoke",id,`${provider} ${type}`);
+    queueNotification(store,"payment",`${provider} revoked ${id}`);
+  }
+  store.paymentEvents.push(rec);
+  if(store.paymentEvents.length>2000) store.paymentEvents.splice(0,store.paymentEvents.length-2000);
+  return { ok:true, result:rec.result, userId:id };
+}
+export function adminPayments(store){ return { ok:true, payments:(store.paymentEvents??[]).slice(-100).reverse(),
+  note:"Verified webhook events only. Empty = no payments received (checkout not open until env + links set)." }; }
+
+// Server health: servers report load; stale/down servers are excluded from picks.
+export const HEALTH_STALE_MS = 5*60*1000;
+export function reportServerHealth(store, serverId, h = {}, now = Date.now()){
+  const srv = (store.servers??[]).find(s=>s.id===serverId);
+  if(!srv) return { ok:false, error:"Server not found." };
+  const pct = v => Math.min(100, Math.max(0, Number(v)||0));
+  srv.health = { at:now, up:h.up!==false, loadPct:pct(h.loadPct), cpuPct:pct(h.cpuPct), memPct:pct(h.memPct),
+    peers:Math.max(0,Number(h.peers)||0), latencyMs:Math.max(0,Number(h.latencyMs)||0) };
+  if(!srv.health.up || srv.health.loadPct>=95) securityAlert(store,"server-health",`${serverId} up:${srv.health.up} load:${srv.health.loadPct}`,now);
+  return { ok:true, serverId, health:srv.health, status:serverStatus(srv,now) };
+}
+export function serverStatus(srv, now = Date.now()){
+  if(!srv?.enabled) return "disabled";
+  const h = srv.health; if(!h) return "unknown";
+  if(now - h.at > HEALTH_STALE_MS) return "stale";
+  if(!h.up) return "down";
+  if(h.loadPct>=85 || h.cpuPct>=90 || h.memPct>=90) return "degraded";
+  return "healthy";
+}
+export function serverScore(srv, now = Date.now()){
+  const st = serverStatus(srv,now);
+  if(["disabled","down","stale"].includes(st)) return Infinity;
+  const h = srv.health ?? { loadPct:50, peers:0, latencyMs:100 };
+  return h.loadPct + Math.min(30,h.peers) + Math.min(50,(h.latencyMs||100)/4) + (st==="degraded"?40:0) + (st==="unknown"?20:0);
+}
+export function pickServer(store, { country, city, kind } = {}, now = Date.now()){
+  let pool = (store.servers??[]).filter(s=>s.enabled);
+  if(country) pool = pool.filter(s=>s.country.toLowerCase()===String(country).toLowerCase());
+  if(city) pool = pool.filter(s=>s.city.toLowerCase()===String(city).toLowerCase());
+  if(kind) pool = pool.filter(s=>s.kind===kind);
+  const ranked = pool.map(s=>({server:s,status:serverStatus(s,now),score:serverScore(s,now)}))
+    .filter(r=>r.score!==Infinity).sort((a,b)=>a.score-b.score);
+  if(!ranked.length) return { ok:false, error:"No healthy server available for that location.", sample:!(store.servers??[]).length };
+  const best = ranked[0];
+  return { ok:true, server:{...best.server,health:best.server.health??null}, status:best.status, score:Math.round(best.score),
+    alternatives:ranked.slice(1,4).map(r=>({id:r.server.id,city:r.server.city,country:r.server.country,status:r.status,score:Math.round(r.score)})) };
+}
+export function adminHealth(store, now = Date.now()){
+  return { ok:true, servers:(store.servers??[]).map(s=>({id:s.id,city:s.city,country:s.country,kind:s.kind,enabled:s.enabled,
+    status:serverStatus(s,now),score:serverScore(s,now)===Infinity?null:Math.round(serverScore(s,now)),health:s.health??null})),
+    note:"Servers POST /admin/server-health every minute. No report in 5 min = stale, excluded from auto-pick." };
+}
+
+// Support tickets: account-number login, admin replies/closes. No email needed.
+export function createTicket(store, number, subject, message, now = Date.now()){
+  const v = verifyAccount(store, number); if(!v.ok) return v;
+  const subj = String(subject||"").trim().slice(0,120), msg = String(message||"").trim().slice(0,4000);
+  if(!subj || !msg) return { ok:false, error:"Ticket needs subject and message." };
+  store.tickets ??= [];
+  const userId = userIdOf(hashAccount(number));
+  if(store.tickets.filter(t=>t.userId===userId && t.status!=="closed").length>=5)
+    return { ok:false, error:"Too many open tickets (5). Wait for a reply." };
+  const ticket = { id:"T-"+randomBytes(4).toString("hex"), userId, subject:subj, status:"open", priority:"normal",
+    createdAt:now, updatedAt:now, messages:[{from:"user",at:now,text:msg}] };
+  store.tickets.push(ticket);
+  queueNotification(store,"support-ticket",`${ticket.id} ${subj}`);
+  return { ok:true, ticket };
+}
+export function userTickets(store, number){
+  const v = verifyAccount(store, number); if(!v.ok) return v;
+  const userId = userIdOf(hashAccount(number));
+  return { ok:true, tickets:(store.tickets??[]).filter(t=>t.userId===userId).slice().reverse() };
+}
+export function replyTicket(store, number, ticketId, message, now = Date.now()){
+  const v = verifyAccount(store, number); if(!v.ok) return v;
+  const t = (store.tickets??[]).find(x=>x.id===ticketId);
+  if(!t || t.userId!==userIdOf(hashAccount(number))) return { ok:false, error:"Ticket not found." };
+  if(t.status==="closed") return { ok:false, error:"Ticket closed — open a new one." };
+  const msg = String(message||"").trim().slice(0,4000); if(!msg) return { ok:false, error:"Empty message." };
+  t.messages.push({from:"user",at:now,text:msg}); t.status="open"; t.updatedAt=now;
+  return { ok:true, ticket:t };
+}
+export function adminTickets(store, { status } = {}){
+  let list = (store.tickets??[]).slice().reverse();
+  if(status) list = list.filter(t=>t.status===status);
+  return { ok:true, open:(store.tickets??[]).filter(t=>t.status==="open").length, tickets:list.slice(0,100) };
+}
+export function adminTicketAction(store, ticketId, action, opts = {}, now = Date.now()){
+  const t = (store.tickets??[]).find(x=>x.id===ticketId);
+  if(!t) return { ok:false, error:"Ticket not found." };
+  if(action==="reply"){ const msg=String(opts.message||"").trim().slice(0,4000); if(!msg) return {ok:false,error:"Empty reply."};
+    t.messages.push({from:"admin",at:now,text:msg}); t.status="answered"; }
+  else if(action==="close") t.status="closed";
+  else if(action==="reopen") t.status="open";
+  else if(action==="priority"){ if(!["low","normal","high","urgent"].includes(opts.priority)) return {ok:false,error:"Bad priority."}; t.priority=opts.priority; }
+  else return { ok:false, error:"Unknown ticket action." };
+  t.updatedAt=now; logAdmin(store,"ticket-"+action,t.id,t.userId);
+  return { ok:true, ticket:t };
 }
