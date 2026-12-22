@@ -17,8 +17,9 @@ The installer detects the default IPv4 egress interface and passes the
 selected port into WireGuard and the owned NAT table. It never runs
 `nft flush ruleset`, never replaces global firewall input/forward policy,
 and only deletes the `ip wicked_nat` table it owns. If UFW is active, it
-adds a single UDP listener rule. Other host firewalls and cloud firewalls
-may still need an explicit UDP allow rule.
+adds a UDP listener rule and a routed forwarding rule. Other host
+firewalls and cloud firewalls may still need explicit UDP and forwarding
+rules.
 
 ## Honest network limits
 
