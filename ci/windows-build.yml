@@ -169,6 +169,31 @@ jobs:
           }
           Write-Host "Bundled official Tor Expert Bundle $version tor.exe (SHA-256 verified)."
 
+      - name: Bundle pinned Shadowsocks/Xray/Hysteria engines (SHA-256)
+        shell: pwsh
+        run: |
+          # v0.4.2: official engine binaries, version+SHA-256 pinned in
+          # src/lib/engines.ts; build fails on any mismatch. Client only.
+          New-Item -ItemType Directory -Force "service-publish/engines" | Out-Null
+          function Fetch-Pinned($url, $file, $expectedSha256) {
+            $dest = Join-Path $env:RUNNER_TEMP $file
+            Invoke-WebRequest -Uri $url -OutFile $dest
+            $actual = (Get-FileHash -Algorithm SHA256 $dest).Hash.ToLowerInvariant()
+            if ($actual -ne $expectedSha256) { throw "$file SHA-256 mismatch: $actual" }
+            return $dest
+          }
+          $ss = Fetch-Pinned "https://github.com/shadowsocks/shadowsocks-rust/releases/download/v1.25.0/shadowsocks-v1.25.0.x86_64-pc-windows-msvc.zip" "shadowsocks.zip" "882151ea5c52941d4a3360ebd12c74c6d6bd1b599596089ef1811b379c705666"
+          Expand-Archive $ss -DestinationPath "$env:RUNNER_TEMP/ss-extract" -Force
+          Copy-Item "$env:RUNNER_TEMP/ss-extract/sslocal.exe" "service-publish/engines/sslocal.exe" -Force
+          $xray = Fetch-Pinned "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip" "xray.zip" "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d"
+          Expand-Archive $xray -DestinationPath "$env:RUNNER_TEMP/xray-extract" -Force
+          foreach ($f in @("xray.exe","geoip.dat","geosite.dat","LICENSE")) {
+            Copy-Item "$env:RUNNER_TEMP/xray-extract/$f" "service-publish/engines/$f" -Force
+          }
+          $hy = Fetch-Pinned "https://github.com/apernet/hysteria/releases/download/app%2Fv2.14.1/hysteria-windows-amd64.exe" "hysteria.exe" "e7548e893a8af8e50126595795641201433ba820907ba63e8fd931899b39b84a"
+          Copy-Item $hy "service-publish/engines/hysteria.exe" -Force
+          Write-Host "Bundled pinned engines: sslocal + xray + hysteria (SHA-256 verified)."
+
       - name: Decode app icon
         run: node scripts/decode-icon.cjs
 

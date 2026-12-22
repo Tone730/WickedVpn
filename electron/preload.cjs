@@ -18,5 +18,10 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   warpStatus: () => ipcRenderer.invoke("wicked:warp-status"),
   torStart: () => ipcRenderer.invoke("wicked:tor-start"),
   torStop: () => ipcRenderer.invoke("wicked:tor-stop"),
-  torStatus: () => ipcRenderer.invoke("wicked:tor-status")
+  torStatus: () => ipcRenderer.invoke("wicked:tor-status"),
+  warpConnect: () => ipcRenderer.invoke("wicked:warp-connect"),
+  warpDisconnect: () => ipcRenderer.invoke("wicked:warp-disconnect"),
+  torStartBridges: (bridges) => ipcRenderer.invoke("wicked:tor-start-bridges", String(bridges ?? "")),
+  appsDetect: () => ipcRenderer.invoke("wicked:apps-detect"),
+  enginesStatus: () => ipcRenderer.invoke("wicked:engines-status")
 }));

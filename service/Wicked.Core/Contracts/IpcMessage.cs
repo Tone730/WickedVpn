@@ -6,7 +6,9 @@ public sealed record IpcRequest(
     string? AccessKeyReference = null,
     // Only for "connect-wireguard". Contains the WireGuard private key:
     // pipe-ACL boundary only, never logged or echoed in responses.
-    string? WireGuardConfig = null);
+    string? WireGuardConfig = null,
+    // Only for "tor-start-bridges": validated bridge lines, never logged.
+    string? LayerConfig = null);
 
 public sealed record IpcResponse(
     bool Success,
