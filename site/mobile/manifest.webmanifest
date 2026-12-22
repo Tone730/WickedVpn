@@ -1,1 +1,40 @@
-{"name": "Wicked VPN Companion", "short_name": "WickedVPN", "start_url": ".", "display": "standalone", "background_color": "#0b0f14", "theme_color": "#0b0f14", "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}, {"src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]}
+{
+ "name": "Wicked VPN Companion",
+ "short_name": "WickedVPN",
+ "start_url": ".",
+ "display": "standalone",
+ "background_color": "#0b0f14",
+ "theme_color": "#0b0f14",
+ "icons": [
+  {
+   "src": "icon.svg",
+   "sizes": "any",
+   "type": "image/svg+xml",
+   "purpose": "any maskable"
+  },
+  {
+   "src": "favicon.svg",
+   "sizes": "any",
+   "type": "image/svg+xml",
+   "purpose": "any"
+  }
+ ],
+ "id": "wicked-vpn-companion",
+ "scope": ".",
+ "categories": [
+  "utilities",
+  "security"
+ ],
+ "shortcuts": [
+  {
+   "name": "Import config",
+   "short_name": "Import",
+   "url": ".#import"
+  },
+  {
+   "name": "Check IP",
+   "short_name": "IP",
+   "url": ".#ip"
+  }
+ ]
+}
