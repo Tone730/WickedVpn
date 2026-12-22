@@ -137,14 +137,26 @@ ipcMain.handle("wicked:probe", async (event, host, port) => {
 // Tray + notifications: OFF by default, created only when the renderer
 // reports the user turned the toggle on. Every step is guarded — a missing
 // icon or unsupported platform returns an honest error, never a crash.
+function appIconPath() {
+  const fs = require("node:fs");
+  for (const candidate of [
+    path.join(process.resourcesPath || "", "icon.png"),
+    path.join(__dirname, "../build/icon.png"),
+    path.join(__dirname, "../build/icon.ico"),
+  ]) {
+    try { if (candidate && fs.existsSync(candidate)) return candidate; } catch { /* next */ }
+  }
+  return undefined;
+}
 let tray = null;
 let notificationsEnabled = false;
 function trayIcon() {
   const fs = require("node:fs");
   for (const candidate of [
+    appIconPath(),
     path.join(__dirname, "../build/icon.ico"),
-    path.join(__dirname, "../public/favicon.svg"),
   ]) {
+    if (!candidate) continue;
     try {
       if (fs.existsSync(candidate)) {
         const img = nativeImage.createFromPath(candidate);
@@ -192,7 +204,7 @@ ipcMain.handle("wicked:notify", async (event, title, body) => {
     return { ok: false, error: "INVALID_VALUE" };
   try {
     if (!Notification.isSupported()) return { ok: false, error: "NOTIFICATIONS_UNSUPPORTED" };
-    new Notification({ title, body }).show();
+    new Notification({ title, body, icon: appIconPath() }).show();
     return { ok: true };
   } catch { return { ok: false, error: "NOTIFICATION_FAILED" }; }
 });
@@ -205,6 +217,7 @@ function createWindow() {
     minHeight: 720,
     backgroundColor: "#080b0a",
     title: "WICKED VPN",
+    icon: appIconPath(),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,

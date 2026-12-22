@@ -1,5 +1,7 @@
 # WICKED VPN
 
+<p align="center"><img src="public/logo.svg" alt="Wicked VPN logo" width="180"></p>
+
 WICKED VPN is being built around one simple promise: **easy to use by default, powerful when you need it.**
 
 The first release is Windows desktop first. The normal experience will be one clear connection screen, one-click connect/disconnect, and sensible automatic settings. Advanced networking tools will be available in Advanced mode rather than being forced on every user.

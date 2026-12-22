@@ -1,7 +1,7 @@
 {
   "name": "wicked-vpn",
   "private": true,
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "WICKED VPN - secure WireGuard VPN client (development build)",
   "author": "Tone730",
   "type": "module",
@@ -75,7 +75,9 @@
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false,
       "runAfterFinish": true,
-      "displayLanguageSelector": false
+      "displayLanguageSelector": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
     },
     "extraResources": [
       {
@@ -99,6 +101,14 @@
           "install-service.ps1",
           "uninstall-service.ps1"
         ]
+      },
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      },
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
       }
     ],
     "asar": true,
