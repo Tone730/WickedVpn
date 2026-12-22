@@ -222,6 +222,12 @@ export const FREE_TUNNELS: FreeTunnel[] = [
     limits: "Android-first; premium upsells exist. Bandwidth-sharing: when connected you help other users by sharing bandwidth (their store listing) — your IP may exit others' traffic.",
     warning: "EXPERIMENTAL / AUDIT-NEEDED: young service, no independent audit found. Do not integrate/trust for sensitive use until audited. Bandwidth-sharing warning applies.",
     steps: "Only via official app/store listing, eyes open. Wicked does not bundle, drive, or recommend it as default." }),
+  T({ id: "vpnhood-own", name: "VpnHood (own server, access key)", action: "key-import", rank: 52, group: "alternative",
+    url: "https://www.vpnhood.com/vpnhood-server/",
+    free: "LGPL-2.1 open-source engine/client/server (audited); run VpnHood SERVER on your Oracle/home/VPS, connect with an access key. Wicked Core already has a VpnHood adapter (pinned NuGet, DPAPI vault) that fails closed until kill-switch proof.",
+    limits: "WireGuard stays primary. LGPL compliance (notices, library source, relink/replace assemblies; share modifications to VpnHood itself) + lawyer review before selling. Never ship sample/shared keys.",
+    steps: "Install VpnHood SERVER on one Linux VPS (server/vpnhood/README.md) → generate access key → paste here to validate format (key never shown/stored by UI) → provision into Wicked Core vault per service README → connect → IP moves." }),
+
 
   T({ id: "planet-guide", name: "Planet VPN Free (official app)", action: "guide", rank: 29, group: "provider",
     url: "https://freevpnplanet.com/free-vpn-servers/",
@@ -375,10 +381,21 @@ export function validateImport(text: string): ImportVerdict {
         ? { kind, ok: true, connectVia: null, detail: `Valid ${v.protocol} link → ${v.host}:${v.port} (${v.security}). Engine auto-start is not wired yet — validated only, no fake connection.` }
         : { kind, ok: false, connectVia: null, detail: "Refused: " + v.error };
     }
-    default:
+    default: {
+      const vh = validateVpnHoodAccessKey(t);
+      if (vh.ok) return { kind: "proxy-uri", ok: true, connectVia: null, detail: vh.detail };
       return { kind, ok: false, connectVia: null,
-        detail: "Unrecognized. Import a WireGuard .conf, AmneziaWG .conf, OpenVPN .ovpn, or paste an ss:// / vless:// / hysteria2:// / tuic:// link you obtained yourself." };
+        detail: "Unrecognized. Import a WireGuard .conf, AmneziaWG .conf, OpenVPN .ovpn, or paste an ss:// / vless:// / hysteria2:// / tuic:// link or VpnHood access key you obtained yourself." };
+    }
   }
+}
+/** VpnHood access keys are opaque tokens from YOUR server. Format-check only;
+ *  the key is never echoed, stored by the UI, or sent anywhere. */
+export function validateVpnHoodAccessKey(text: string): { ok: boolean; detail: string } {
+  const t = String(text ?? "").trim();
+  if (t.length < 40 || t.length > 4096 || /\s/.test(t) || !/^[A-Za-z0-9+/=_\-.]+$/.test(t))
+    return { ok: false, detail: "Not a VpnHood access-key shape (single opaque token from your own VpnHood SERVER)." };
+  return { ok: true, detail: "VpnHood access-key shape OK (key not shown/stored). Provision it into Wicked Core's DPAPI vault per service/Wicked.Core/README.md — engine fails closed until kill-switch proof, WireGuard stays primary." };
 }
 
 const S14 = {

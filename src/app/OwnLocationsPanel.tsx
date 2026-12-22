@@ -41,6 +41,16 @@ export function OwnLocationsPanel({ lang }: { lang: Lang }) {
             onClick={() => void copy(c)}>{c}</button>)}
       </span></div>
     {msg && <div className="module-foot" role="status">{msg}</div>}
+    <h3>ONE real server — end-to-end checklist</h3>
+    {["1. Provision: Oracle Always Free / home / VPS + provision script (or VpnHood SERVER on one Linux VPS)",
+      "2. Open UDP (WireGuard 51820) or VpnHood port in cloud firewall/router",
+      "3. Generate config/access key on YOUR server (never sample/shared keys)",
+      "4. Add server in Admin directory (host, port, public key) or import config in Connect",
+      "5. Connect from Wicked — Connected only after real handshake",
+      "6. IP pin moves on the map + DNS inside tunnel (leak checks)",
+      "7. Kill-switch proof PASS + Mullvad benchmark before cancelling $5/mo",
+      "8. Only then: payments/lawyer/signing/audit before selling"].map(step =>
+      <div className="setting-row" key={step}><div><small>{step}</small></div></div>)}
   </section>;
 }
 

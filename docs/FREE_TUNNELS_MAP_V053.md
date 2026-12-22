@@ -3,8 +3,8 @@
 John installed v0.5.1: UI rendered, Connect was dead (fixed v0.5.2), and the
 map was a dot on blank. This round:
 
-## Free tunnels (28, all clickable from Connect)
-Connect → free-tunnel chooser now lists 28 ranked paths, each with what is
+## Free tunnels (52, all clickable from Connect)
+Connect → free-tunnel chooser now lists 52 ranked paths, each with what is
 free, honest limits, steps, official link, and a working action:
 - Import & connect via bundled engines: Proton/Windscribe/hide.me/Privado
   WireGuard, Calyx/Riseup/VPN Gate (manual, logs warning) OpenVPN, any
@@ -102,3 +102,21 @@ map, latency/packet-loss measured in Gaming panel, safe disconnect +
 kill-switch enforcement (experimental opt-in, proof-gated). No copied
 credentials, no bundling provider servers as own. No gaming-fast claims
 until benchmarked latency/jitter/throughput/packet loss.
+
+## VpnHood — original engine, credited accurately
+John corrected 2026-12-22: the other AI that prepared the original
+semi-done WickedVpn repo started the VpnHood integration. Evidence in
+main: service/Wicked.Core/Engine/VpnHoodEngine.cs (VpnHoodClient +
+WinTun adapter), DpapiAccessKeyProvider.cs (DPAPI access-key vault),
+Wicked.Core.csproj pinned VpnHood.Core.Client +
+VpnHood.Net.VpnAdapters.WinTun 9.1.905, README "first VpnHood/WinTun
+adapter exist... engine deliberately rejects connections until traffic
+enforcement is implemented". So VpnHood was the FIRST engine; WireGuard
+became primary in later rounds. This round finishes the usable surface:
+VpnHood entry in the Connect chooser (access-key format validation, key
+never shown/stored by UI), server/vpnhood/ install guide + dry-run
+script for one Linux VPS, and the ONE-real-server checklist in Settings.
+Engine still fails closed until Windows kill-switch lockdown is proven
+on John's PC. LGPL-2.1: notices, library source, relink/replace
+assemblies, share modifications to VpnHood itself; lawyer review
+before selling. Never ship sample/shared access keys.
