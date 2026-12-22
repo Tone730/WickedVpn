@@ -28,6 +28,7 @@ declare global {
       }>;
       connect: (profileId: string) => Promise<ServiceResponse>;
       disconnect: () => Promise<ServiceResponse>;
+      probe?: (host: string, port: number) => Promise<{ ok: boolean; ms?: number; error?: string }>;
     };
   }
 }

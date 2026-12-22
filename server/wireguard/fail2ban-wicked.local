@@ -1,0 +1,5 @@
+[sshd]
+enabled = true
+maxretry = 5
+bantime = 3600
+findtime = 600
