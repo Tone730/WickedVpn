@@ -32,6 +32,8 @@ declare global {
       setTray?: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>;
       setNotifications?: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>;
       notify?: (title: string, body: string) => Promise<{ ok: boolean; error?: string }>;
+      homeStart?: (serverConf: string) => Promise<ServiceResponse>;
+      homeStop?: () => Promise<ServiceResponse>;
     };
   }
 }

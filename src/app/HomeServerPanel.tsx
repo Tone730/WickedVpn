@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { AlertTriangle, Download, Globe2, Home, KeyRound } from "lucide-react";
 import { generateWgKeyPair, validateHomeServer } from "../lib/home-server";
-import { buildMultiPeerConfigs, DNS_PRESETS } from "../lib/enhance";
+import { DNS_PRESETS } from "../lib/enhance";
+import { makeManagedPeers, revokePeer, rotatePeer, setPeerCap, buildManagedConfigs, evaluateHealth, healthScore, type ManagedPeer } from "../lib/enhance2";
+import type { WgKeyPair } from "../lib/home-server";
 import QRCode from "qrcode";
 
 function download(name: string, text: string) {
@@ -17,6 +19,26 @@ export default function HomeServerPanel() {
   const [dns, setDns] = useState("1.1.1.1");
   const [error, setError] = useState("");
   const [confs, setConfs] = useState<{ serverConf: string; clientConfs: { name: string; ip: string; conf: string }[] } | null>(null);
+  // Session-only: keys stay in memory, never persisted. Reload = regenerate.
+  const [serverKeys, setServerKeys] = useState<WgKeyPair | null>(null);
+  const [peers, setPeers] = useState<ManagedPeer[]>([]);
+  const [serviceMsg, setServiceMsg] = useState("");
+  const rebuild = (next: ManagedPeer[], srv = serverKeys) => {
+    setPeers(next);
+    if (!srv) return;
+    try { setConfs(buildManagedConfigs({ endpointHost: host, port: Number(port), dns }, srv, next)); setError(""); }
+    catch (e) { setConfs(null); setError(e instanceof Error ? e.message : "No active peers."); }
+  };
+  const homeService = async (start: boolean) => {
+    const d = window.wickedDesktop;
+    if (!d?.homeStart || !d?.homeStop) { setServiceMsg("Desktop service bridge unavailable — use the manual WireGuard steps below."); return; }
+    if (start && !confs) { setServiceMsg("Generate configs first."); return; }
+    try {
+      const r = start ? await d.homeStart(confs!.serverConf) : await d.homeStop();
+      setServiceMsg(r.success ? (start ? "Home server started by Wicked Core." : "Home server stopped.")
+        : `Service refused (${r.errorCode || "unknown"}): one-click start stays blocked until the kill switch is proven. Use the manual WireGuard steps below — no server was started.`);
+    } catch { setServiceMsg("Could not reach Wicked Core. No server was started."); }
+  };
   const [peerNames, setPeerNames] = useState("Phone");
   const [qr, setQr] = useState<{ name: string; url: string } | null>(null);
   const [myIp, setMyIp] = useState("");
@@ -41,8 +63,10 @@ export default function HomeServerPanel() {
       const names = peerNames.split(",").map(x => x.trim()).filter(Boolean).slice(0, 50);
       if (!names.length) { setError("Add at least one device name (comma-separated for multiple)."); return; }
       const server = await generateWgKeyPair();
-      const peers = await Promise.all(names.map(async name => ({ name, keys: await generateWgKeyPair() })));
-      setConfs(buildMultiPeerConfigs(input, server, peers)); setQr(null);
+      const generated = await Promise.all(names.map(async name => ({ name, keys: await generateWgKeyPair() })));
+      const managed = makeManagedPeers(generated);
+      setServerKeys(server); setPeers(managed);
+      setConfs(buildManagedConfigs(input, server, managed)); setQr(null); setServiceMsg("");
       setError("");
     } catch {
       setError("Key generation is not supported in this build. Use `wg genkey` instead.");
@@ -93,7 +117,33 @@ export default function HomeServerPanel() {
           <li>Each device: scan its QR in the WireGuard app (or import its config) and connect.</li>
           <li>Keep the configs private — they contain private keys. Generating again makes new keys and breaks old clients.</li>
         </ol>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+          <button className="primary-action" onClick={() => homeService(true)}>Start home server (one click)</button>
+          <button className="outline" style={{ width: "auto", marginTop: 0 }} onClick={() => homeService(false)}>Stop home server</button>
+        </div>
+        {serviceMsg && <div className="module-foot"><AlertTriangle size={14} /> {serviceMsg}</div>}
+        <h3 style={{ marginTop: 16, fontSize: 13 }}>Peers (this session only — keys are never saved)</h3>
+        {peers.map(peer => (
+          <div className="setting-row" key={peer.name}>
+            <div><b>{peer.name}</b> <small>{peer.ip}{peer.revoked ? " · REVOKED" : ""}</small>
+              <small>Cap is recorded in the server config; WireGuard cannot enforce it (router QoS / service needed).</small></div>
+            <label style={{ fontSize: 11 }}>CAP Mbps (0 = unlimited)
+              <input type="number" min={0} max={10000} value={peer.capMbps} style={{ width: 90, marginLeft: 6 }}
+                aria-label={`Bandwidth cap for ${peer.name}`}
+                onChange={e => { const v = Number(e.target.value); if (Number.isInteger(v) && v >= 0 && v <= 10000) rebuild(setPeerCap(peers, peer.name, v)); }} /></label>
+            <button className="outline" style={{ width: "auto", marginTop: 0 }}
+              onClick={async () => rebuild(rotatePeer(peers, peer.name, await generateWgKeyPair()))}>Rotate keys</button>
+            {!peer.revoked && <button className="outline" style={{ width: "auto", marginTop: 0 }}
+              onClick={() => rebuild(revokePeer(peers, peer.name))}>Revoke</button>}
+          </div>
+        ))}
+        <small>After revoke/rotate/cap changes, re-download the server config and re-apply it in WireGuard; rotated devices need their new QR/config.</small>
       </>}
+      {(() => { const checks = evaluateHealth({ serviceUp: Boolean(window.wickedDesktop), publicIpKnown: Boolean(myIp || host),
+        cgnatSuspected: /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(myIp), portValid: Number.isInteger(Number(port)) && Number(port) >= 1 && Number(port) <= 65535,
+        activePeers: peers.filter(x => !x.revoked).length, configsGenerated: Boolean(confs) });
+        return <div style={{ marginTop: 14 }}><b style={{ fontSize: 12 }}>Server health — {healthScore(checks)}%</b>
+          {checks.map(c => <div className="setting-row" key={c.label}><div><b>{c.ok ? "✓" : "✗"} {c.label}</b><small>{c.detail}</small></div></div>)}</div>; })()}
     </section>
   );
 }

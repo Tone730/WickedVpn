@@ -291,6 +291,34 @@ public sealed class WickedPipeServer(
                 }
                 break;
 
+            case "home-start":
+                // One-click home server. Config carries the server private
+                // key: validate strictly, never log/echo it. Gated exactly
+                // like client connect: until kill-switch enforcement is
+                // proven, fail closed BEFORE writing the key anywhere or
+                // installing a tunnel service. Manual WireGuard remains
+                // the working path and the UI says so.
+                if (string.IsNullOrWhiteSpace(request.WireGuardConfig) ||
+                    request.WireGuardConfig.Length > Engine.WireGuardConfig.MaxConfigCharacters)
+                {
+                    response = new IpcResponse(false, "home-start", engine.Status, "INVALID_REQUEST");
+                    break;
+                }
+                try { Engine.WireGuardConfig.ParseAndValidateServer(request.WireGuardConfig); }
+                catch (ArgumentException)
+                {
+                    response = new IpcResponse(false, "home-start", engine.Status, "INVALID_WIREGUARD_CONFIG");
+                    break;
+                }
+                response = new IpcResponse(false, "home-start", engine.Status, "ENGINE_NOT_READY");
+                break;
+
+            case "home-stop":
+                // Nothing was started by the gated path, so there is
+                // nothing to stop; report honestly instead of fake success.
+                response = new IpcResponse(false, "home-stop", engine.Status, "ENGINE_NOT_READY");
+                break;
+
             case "disconnect":
                 try
                 {
