@@ -2,9 +2,9 @@
 <title>Wicked VPN Admin</title>
 <style>body{font-family:system-ui;background:#0b0f14;color:#e8eef4;padding:20px}input,button,select{padding:8px;border-radius:8px;margin:2px}button{cursor:pointer}table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid #26313d;padding:8px;text-align:left}.badge{padding:2px 8px;border-radius:99px;background:#1c2836}.pending{color:#ffd166}.active{color:#7bf1a8}.denied,.suspended,.expired{color:#ff8fa3}pre{background:#141b24;padding:12px;border-radius:12px;overflow:auto}</style></head>
 <body><h1>Wicked VPN Admin</h1>
-<p>Token stays in this tab only (never saved). Backend must have <code>ADMIN_TOKEN</code> set. Account numbers are never shown — users are hash-prefix ids. Storage is in-memory until a database is attached (resets on restart).</p>
+<p>Token stays in this tab only (never saved). Backend must have <code>ADMIN_TOKEN</code> set. Account numbers are never shown — users are hash-prefix ids. Set DATA_FILE on backend so grants survive restart. Roles: super/operator/viewer tokens. 2FA code needed for changes if ADMIN_TOTP_SECRET set.</p>
 <input id="url" placeholder="Backend URL https://..." size="36">
-<input id="tok" type="password" placeholder="Admin token">
+<input id="tok" type="password" placeholder="Admin token"><input id="otp" placeholder="2FA code (if set)" size="14">
 <button onclick="loadAll()">Load users</button>
 <select id="fstatus"><option value="">All statuses</option><option>pending</option><option>active</option><option>denied</option><option>suspended</option><option>expired</option></select>
 <select id="fplan"><option value="">All plans</option><option>none</option><option>free</option><option>basic</option><option>pro</option></select>
@@ -15,17 +15,28 @@
 <button onclick="bulk('grant-free')">Grant free</button><button onclick="bulk('start-trial')">Start 7d Pro trial</button></div>
 <p id="stats">—</p>
 <table><thead><tr><th>User</th><th>Status</th><th>Plan</th><th>Devices</th><th>Trial / expiry</th><th>Created</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table>
+<div><button onclick="dl('/admin/users.csv','users.csv')">Export users CSV</button>
+<button onclick="dl('/admin/log.csv','audit-log.csv')">Export audit CSV</button>
+<label><input type="checkbox" id="emailN" onchange="emailToggle()"> Email notifications (off default)</label></div>
+<p id="rev">—</p><h3>Servers</h3><div id="servers">—</div>
+<input id="svId" placeholder="id us-nyc-1"><input id="svCity" placeholder="City"><input id="svCountry" placeholder="Country">
+<input id="svHost" placeholder="host (optional)"><button onclick="addServer()">Add server</button>
+<h3>Bandwidth (reported)</h3><pre id="usage">—</pre>
 <h3>Admin log</h3><pre id="log">—</pre>
 <script>
 const $=id=>document.getElementById(id);
 const base=()=>$('url').value.replace(/\/$/,'');
-const hdr=()=>({'x-admin-token':$('tok').value,'content-type':'application/json'});
+const hdr=()=>({'x-admin-token':$('tok').value,'x-admin-otp':$('otp').value,'content-type':'application/json'});
 const fmt=t=>t?new Date(t).toLocaleDateString():'—';
 async function api(path,opts){const r=await fetch(base()+path,{headers:hdr(),...opts});return r.json();}
 async function loadAll(){
   const qs=new URLSearchParams(); if($('fstatus').value)qs.set('status',$('fstatus').value);
   if($('fplan').value)qs.set('plan',$('fplan').value); if($('q').value)qs.set('q',$('q').value);
-  const [stats,data,log]=await Promise.all([api('/admin/stats'),api('/admin/users?'+qs),api('/admin/log')]);
+  const [stats,data,log,servers,settings]=await Promise.all([api('/admin/stats'),api('/admin/users?'+qs),api('/admin/log'),api('/admin/servers'),api('/admin/settings')]);
+  $('rev').textContent=stats.revenue?`Revenue estimate $${stats.revenue.mrrEstimateUsd}/mo · paying ${stats.revenue.payingUsers} (payments not open)`:'—';
+  $('usage').textContent=JSON.stringify(stats.usage||{},null,1);
+  $('emailN').checked=!!settings.emailNotifications;
+  $('servers').innerHTML=(servers.servers||[]).map(x=>`${x.id} ${x.city}, ${x.country} ${x.kind} ${x.enabled?'on':'off'} <button onclick="srv('${x.id}','toggle')">toggle</button><button onclick="srv('${x.id}','remove')">remove</button>`).join('<br>')||servers.note||'No servers';
   $('stats').textContent=stats.ok?`Accounts ${stats.accounts} · devices ${stats.devices} · by plan ${JSON.stringify(stats.byPlan)} · showing ${data.count}`:(stats.error||'Error');
   $('rows').innerHTML=(data.users||[]).map(u=>`<tr><td><code>${u.id}</code>${u.note?`<br><small>${u.note.replace(/</g,'&lt;')}</small>`:''}</td>
   <td><span class="badge ${u.access}">${u.access}</span></td><td>${u.plan}${u.trialPlan?' (trial)':''}</td>
@@ -45,4 +56,8 @@ function plan(id){const p=prompt('Plan: free / basic / pro / none','pro');if(!p)
 function trial(id){const d=prompt('Trial days','7');if(d)act(id,'start-trial',{plan:'pro',days:Number(d)});}
 function note(id){const n=prompt('Admin note');if(n!==null)act(id,'set-note',{note:n});}
 function del(id){if(confirm('Delete user '+id+' permanently?'))act(id,'delete');}
+async function dl(path,name){const r=await fetch(base()+path,{headers:hdr()});const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();}
+async function srv(id,action){await api('/admin/server',{method:'POST',body:JSON.stringify({action,id})});loadAll();}
+async function addServer(){const r=await api('/admin/server',{method:'POST',body:JSON.stringify({action:'add',server:{id:$('svId').value,city:$('svCity').value,country:$('svCountry').value,host:$('svHost').value||null}})});if(!r.ok)alert(r.error);loadAll();}
+async function emailToggle(){await api('/admin/settings',{method:'POST',body:JSON.stringify({emailNotifications:$('emailN').checked})});}
 </script></body></html>

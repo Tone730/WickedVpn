@@ -1,0 +1,4 @@
+# Admin panel research v0.2.8
+Compared Mullvad (anonymous account, device limit), Mysterium (node earnings/sessions/bandwidth limits), Amnezia/wg-easy (client CRUD, QR, Tx/Rx stats, expiry, 2FA, Prometheus), Outline (per-key data limits, 30d usage), Netmaker (roles/groups, audit logs, metrics, invites).
+Missing in ours -> added v0.2.8: CSV user/audit export, revenue MRR estimate, server management (directory goes real when servers added), bandwidth usage reporting/top users, role-based admins (super/operator/viewer read-only), TOTP 2FA for admin writes, email notifications toggle OFF default (queue only, SMTP not wired), DATA_FILE persistence so grants survive restart.
+Still missing honestly: per-user data-limit enforcement in tunnel, Prometheus metrics, OIDC login, groups/invites, real SMTP sending, payment webhooks.

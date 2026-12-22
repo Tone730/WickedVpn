@@ -3,7 +3,7 @@
 // credential (Mullvad-style); only its SHA-256 hash is stored server-side.
 // In-memory store for beta/free hosting — data resets on restart until a
 // real database is attached. Never log account numbers.
-import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, randomInt, timingSafeEqual, createHmac } from "node:crypto";
 
 export function hashAccount(number) {
   return createHash("sha256").update(String(number).replace(/\D/g, "")).digest("hex");
@@ -51,9 +51,9 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.2.7",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.2.8",
     accounts: store.accounts.size, directorySample: true,
-    payments: "not-open", storage: "in-memory (resets on restart)" };
+    payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
 
 // Tiny fixed-window rate limit per IP (beta-grade, honest limits in README).
@@ -161,7 +161,7 @@ export function adminListUsers(store, { status, plan, q } = {}, now = Date.now()
   if(q) users = users.filter(u => u.id.includes(String(q).toLowerCase()) || u.note.toLowerCase().includes(String(q).toLowerCase()));
   users.sort((x,y) => y.createdAt - x.createdAt);
   return { ok:true, count: users.length, users,
-    note:"Account numbers are never shown — only hash-prefix ids. Storage in-memory until DB attached." };
+    note:"Account numbers are never shown — only hash-prefix ids." };
 }
 function logAdmin(store, action, id, detail){
   store.adminLog ??= []; store.adminLog.push({ at: Date.now(), action, userId: id, detail: detail ?? "" });
@@ -204,3 +204,120 @@ export function adminBulk(store, action, filter = {}, opts = {}, now = Date.now(
   return { ok:true, action, affected: done };
 }
 export function adminLog(store){ return { ok:true, log: [...(store.adminLog ?? [])].reverse().slice(0,100) }; }
+
+// --- v0.2.8 admin research round (wg-easy/Outline/Netmaker/Mysterium gaps) ---
+// Persistence: serialize whole store to JSON file (DATA_FILE). Grants survive restart.
+export function serializeStore(store){
+  return JSON.stringify({ created: store.created||0, referrals: store.referrals||0,
+    accounts:[...store.accounts.entries()].map(([h,a])=>[h,{...a,deviceIds:[...(a.deviceIds??[])]}]),
+    adminLog: store.adminLog??[], servers: store.servers??[], usage: store.usage??[],
+    settings: store.settings??{}, outbox: store.outbox??[] });
+}
+export function deserializeStore(json){
+  const d = typeof json==="string" ? JSON.parse(json) : json;
+  const store = createStore(); store.created=d.created||0; store.referrals=d.referrals||0;
+  for(const [h,a] of d.accounts??[]) store.accounts.set(h,{...a,deviceIds:new Set(a.deviceIds??[])});
+  store.adminLog=d.adminLog??[]; store.servers=d.servers??[]; store.usage=d.usage??[];
+  store.settings=d.settings??{}; store.outbox=d.outbox??[]; store.persistent=true; return store;
+}
+// Revenue: MRR estimate from active paid plans (manual grants count, labeled estimate; no payments yet)
+export function revenueStats(store, now=Date.now()){
+  let mrr=0; const byPlan={};
+  for(const a of store.accounts.values()){ const p=effectivePlan(a,now);
+    if(PLANS[p]?.paid && accessState(a,now)==="active"){ mrr+=PLANS[p].priceUsd; byPlan[p]=(byPlan[p]??0)+1; } }
+  return { ok:true, mrrEstimateUsd:mrr, arrEstimateUsd:mrr*12, payingUsers:Object.values(byPlan).reduce((x,y)=>x+y,0),
+    byPlan, payments:"not-open", note:"Estimate from active paid-plan grants — no real charges until checkout opens." };
+}
+// CSV export (users + audit log), formula-injection safe
+const csvCell=v=>{ let s=String(v??""); if(/^[=+\-@]/.test(s)) s="'"+s; return '"'+s.replace(/"/g,'""')+'"'; };
+export function usersCsv(store, filter={}, now=Date.now()){
+  const rows=[["id","status","access","plan","devices","deviceLimit","trialEndsAt","planExpiresAt","createdAt","lastSeenAt","note"]];
+  for(const u of adminListUsers(store,filter,now).users) rows.push([u.id,u.status,u.access,u.plan,u.devices,u.deviceLimit,
+    u.trialEndsAt?new Date(u.trialEndsAt).toISOString():"",u.planExpiresAt?new Date(u.planExpiresAt).toISOString():"",
+    new Date(u.createdAt).toISOString(),u.lastSeenAt?new Date(u.lastSeenAt).toISOString():"",u.note]);
+  return rows.map(r=>r.map(csvCell).join(",")).join("\n")+"\n";
+}
+export function logCsv(store){
+  const rows=[["at","action","userId","detail"]];
+  for(const l of store.adminLog??[]) rows.push([new Date(l.at).toISOString(),l.action,l.userId,l.detail]);
+  return rows.map(r=>r.map(csvCell).join(",")).join("\n")+"\n";
+}
+// Server management in admin (real directory replaces sample when servers exist)
+export function adminServers(store){ return { ok:true, servers: store.servers??[],
+  note:(store.servers?.length?"Real directory live.":"No real servers yet — sample directory shown to clients.") }; }
+export function adminServerAction(store, action, s={}){
+  store.servers ??= [];
+  if(action==="add"){
+    const id=String(s.id||"").toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,40);
+    if(!id||!s.city||!s.country) return {ok:false,error:"Server needs id, city, country."};
+    if(store.servers.some(x=>x.id===id)) return {ok:false,error:"Server id exists."};
+    const srv={id,city:String(s.city).slice(0,60),country:String(s.country).slice(0,60),
+      kind:["datacenter","residential","local","own"].includes(s.kind)?s.kind:"datacenter",
+      host:s.host?String(s.host).slice(0,120):null,port:Number(s.port)||51820,
+      enabled:s.enabled!==false,sample:false,addedAt:Date.now()};
+    store.servers.push(srv); logAdmin(store,"server-add",id,srv.city); return {ok:true,server:srv};
+  }
+  const srv=store.servers.find(x=>x.id===s.id);
+  if(!srv) return {ok:false,error:"Server not found."};
+  if(action==="remove"){ store.servers=store.servers.filter(x=>x.id!==s.id); logAdmin(store,"server-remove",s.id); return {ok:true,removed:s.id}; }
+  if(action==="toggle"){ srv.enabled=!srv.enabled; logAdmin(store,"server-toggle",s.id,String(srv.enabled)); return {ok:true,server:srv}; }
+  return {ok:false,error:"Unknown server action."};
+}
+export function directoryOf(store){
+  const real=(store.servers??[]).filter(s=>s.enabled);
+  return real.length?{ok:true,sample:false,locations:real}:{ok:true,sample:true,locations:SAMPLE_DIRECTORY,note:"Sample directory — no real servers yet."};
+}
+// Bandwidth usage (reported by servers/clients; honest: only what is reported)
+export function recordUsage(store, ref, bytesIn, bytesOut, serverId){
+  const [hash,acct]=findAcct(store,ref); if(!acct) return {ok:false,error:"User not found."};
+  const rec={at:Date.now(),userId:userIdOf(hash),serverId:String(serverId||"").slice(0,40),
+    bytesIn:Math.max(0,Number(bytesIn)||0),bytesOut:Math.max(0,Number(bytesOut)||0)};
+  store.usage??=[]; store.usage.push(rec); if(store.usage.length>10000) store.usage.splice(0,store.usage.length-10000);
+  return {ok:true,recorded:rec};
+}
+export function usageStats(store){
+  const byUser={},byServer={}; let totalIn=0,totalOut=0;
+  for(const u of store.usage??[]){ totalIn+=u.bytesIn; totalOut+=u.bytesOut;
+    byUser[u.userId]=(byUser[u.userId]??0)+u.bytesIn+u.bytesOut;
+    if(u.serverId) byServer[u.serverId]=(byServer[u.serverId]??0)+u.bytesIn+u.bytesOut; }
+  const top=Object.entries(byUser).sort((a,b)=>b[1]-a[1]).slice(0,20).map(([userId,bytes])=>({userId,bytes}));
+  return {ok:true,totalBytes:totalIn+totalOut,bytesIn:totalIn,bytesOut:totalOut,topUsers:top,byServer,
+    note:"Only reported usage counts — servers must POST /admin/usage. No report = 0, not estimated."};
+}
+// Role-based admins: super (ADMIN_TOKEN) > operator > viewer. Viewer read-only.
+export function adminRole(env, given){
+  if(adminAuthorized(env.ADMIN_TOKEN,given)) return "super";
+  if(adminAuthorized(env.ADMIN_OPERATOR_TOKEN,given)) return "operator";
+  if(adminAuthorized(env.ADMIN_VIEWER_TOKEN,given)) return "viewer";
+  return null;
+}
+export function roleCan(role, write){ return role==="super"||role==="operator"||(role==="viewer"&&!write); }
+// Admin 2FA: TOTP (RFC6238) when ADMIN_TOTP_SECRET (base32) set; required for writes
+export function totpValid(secretBase32, code, now=Date.now()){
+  if(!secretBase32) return true;
+  if(!/^\d{6}$/.test(String(code??""))) return false;
+  const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"; let bits=0,val=0; const bytes=[];
+  for(const c of String(secretBase32).toUpperCase().replace(/[^A-Z2-7]/g,"")){ val=(val<<5)|alphabet.indexOf(c); bits+=5;
+    if(bits>=8){ bytes.push((val>>>(bits-8))&255); bits-=8; } }
+  const key=Buffer.from(bytes);
+  for(const drift of [-1,0,1]){ const counter=Math.floor(now/30000)+drift; const buf=Buffer.alloc(8);
+    buf.writeBigUInt64BE(BigInt(counter));
+    const h=createHmac("sha1",key).update(buf).digest(); const o=h[h.length-1]&15;
+    const otp=((h.readUInt32BE(o)&0x7fffffff)%1000000).toString().padStart(6,"0");
+    if(timingSafeEqual(Buffer.from(otp),Buffer.from(String(code)))) return true; }
+  return false;
+}
+// Email notifications: OFF by default, queue only (SMTP wiring later, honest)
+export function adminSettings(store){ return {ok:true,emailNotifications:!!store.settings?.emailNotifications,
+  note:"Off by default. When on, events queue to outbox; real sending needs SMTP env (not wired yet)."}; }
+export function setAdminSettings(store, patch={}){
+  store.settings??={};
+  if("emailNotifications" in patch) store.settings.emailNotifications=!!patch.emailNotifications;
+  logAdmin(store,"settings","-","emailNotifications="+store.settings.emailNotifications);
+  return adminSettings(store);
+}
+export function queueNotification(store, kind, detail){
+  if(!store.settings?.emailNotifications) return {ok:true,queued:false,reason:"off"};
+  store.outbox??=[]; store.outbox.push({at:Date.now(),kind,detail:String(detail??"").slice(0,200),sent:false});
+  return {ok:true,queued:true};
+}
