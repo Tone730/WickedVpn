@@ -33,4 +33,15 @@ public static class EngineFeatureFlags
     /// protection; it never claims leak-proofing.
     /// </summary>
     public static readonly bool OwnWireGuardTunnelAvailable = true;
+
+    /// <summary>
+    /// Own VpnHood tunnel path (v0.5.6, John: "You finish VpnHood
+    /// yourself"): access key from the user's OWN VpnHood SERVER, stored
+    /// in the DPAPI vault, explicit UI consent that no proven kill switch
+    /// exists yet (same model as OwnWireGuardTunnelAvailable), Connected
+    /// only after VpnHoodClient.Connect completes. Never leak-proof
+    /// claimed; experimental WFP opt-in remains separate. LGPL-2.1:
+    /// notices + library source + relink ability, lawyer before selling.
+    /// </summary>
+    public static readonly bool OwnVpnHoodTunnelAvailable = true;
 }

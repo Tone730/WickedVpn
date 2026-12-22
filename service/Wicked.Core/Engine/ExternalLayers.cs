@@ -139,6 +139,7 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger) : IDisposable
         var dir = Path.Combine(AppContext.BaseDirectory, "engines");
         string Has(string file) => File.Exists(Path.Combine(dir, file)) ? "bundled" : "missing";
         return $"shadowsocks:{Has("sslocal.exe")},xray:{Has("xray.exe")},hysteria:{Has("hysteria.exe")}," +
+               $"wstunnel:{Has("wstunnel.exe")},chisel:{Has("chisel.exe")},dnscrypt:{Has("dnscrypt-proxy.exe")}," +
                $"openvpn:{Has(Path.Combine("openvpn", "openvpn.exe"))},amneziawg:{Has(Path.Combine("amneziawg", "amneziawg.exe"))}";
     }
 
@@ -542,14 +543,20 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger) : IDisposable
     // credentials: written under ProgramData, deleted on stop, never
     // logged or echoed. Mirrors src/lib/methods3.ts validation.
     private readonly Dictionary<string, Process?> _proxy = new()
-    { ["shadowsocks"] = null, ["xray"] = null, ["hysteria"] = null };
+    { ["shadowsocks"] = null, ["xray"] = null, ["hysteria"] = null,
+      ["wstunnel"] = null, ["chisel"] = null, ["dnscrypt"] = null };
     private readonly Dictionary<string, string> _proxyState = new()
-    { ["shadowsocks"] = "stopped", ["xray"] = "stopped", ["hysteria"] = "stopped" };
+    { ["shadowsocks"] = "stopped", ["xray"] = "stopped", ["hysteria"] = "stopped",
+      ["wstunnel"] = "stopped", ["chisel"] = "stopped", ["dnscrypt"] = "stopped" };
     private static readonly Dictionary<string, (string Exe, int Socks)> ProxyEngines = new()
     {
         ["shadowsocks"] = ("sslocal.exe", 1080),
         ["xray"] = ("xray.exe", 10808),
         ["hysteria"] = ("hysteria.exe", 10809),
+        // v0.5.6 relays (own server) + encrypted DNS. dnscrypt port is DNS.
+        ["wstunnel"] = ("wstunnel.exe", 10812),
+        ["chisel"] = ("chisel.exe", 10813),
+        ["dnscrypt"] = ("dnscrypt-proxy.exe", 5353),
     };
     private static string ProxyDir(string kind) => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
@@ -572,16 +579,20 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger) : IDisposable
         }
         var exe = Path.Combine(AppContext.BaseDirectory, "engines", engine.Exe);
         if (!File.Exists(exe)) { lock (_gate) _proxyState[kind] = "not-bundled"; return "not-bundled"; }
+        // Relay kinds validate the server URI; dnscrypt builds its toml.
         string? configText = kind switch
         {
             "shadowsocks" => BuildSsLocalConfig(uri),
             "xray" => BuildXrayConfig(uri),
-            _ => BuildHysteriaYaml(uri),
+            "hysteria" => BuildHysteriaYaml(uri),
+            "dnscrypt" => BuildDnscryptToml(uri),
+            "wstunnel" => ParseWstunnel(uri) is null ? null : "",
+            _ => ParseChisel(uri) is null ? null : "",
         };
         if (configText is null) { lock (_gate) _proxyState[kind] = "invalid"; return "invalid"; }
         var dir = ProxyDir(kind);
         Directory.CreateDirectory(dir);
-        var confName = kind == "hysteria" ? "client.yaml" : "config.json";
+        var confName = kind == "hysteria" ? "client.yaml" : kind == "dnscrypt" ? "dnscrypt-proxy.toml" : "config.json";
         var confPath = Path.Combine(dir, confName);
         await File.WriteAllTextAsync(confPath, configText, cancellationToken);
         var start = new ProcessStartInfo(exe)
@@ -592,7 +603,24 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger) : IDisposable
         };
         if (kind == "shadowsocks") { start.ArgumentList.Add("-c"); start.ArgumentList.Add(confPath); }
         else if (kind == "xray") { start.ArgumentList.Add("run"); start.ArgumentList.Add("-config"); start.ArgumentList.Add(confPath); }
-        else { start.ArgumentList.Add("client"); start.ArgumentList.Add("-c"); start.ArgumentList.Add(confPath); }
+        else if (kind == "hysteria") { start.ArgumentList.Add("client"); start.ArgumentList.Add("-c"); start.ArgumentList.Add(confPath); }
+        else if (kind == "dnscrypt") { start.ArgumentList.Add("-config"); start.ArgumentList.Add(confPath); }
+        else if (kind == "wstunnel")
+        {
+            var w = ParseWstunnel(uri)!;
+            start.ArgumentList.Add("client");
+            start.ArgumentList.Add("-L"); start.ArgumentList.Add($"socks5://127.0.0.1:{engine.Socks}");
+            if (w.Value.Prefix is not null) { start.ArgumentList.Add("-P"); start.ArgumentList.Add(w.Value.Prefix); }
+            start.ArgumentList.Add(w.Value.Url);
+        }
+        else // chisel: auth rides argv (local process list) — warned in UI/docs
+        {
+            var c = ParseChisel(uri)!;
+            start.ArgumentList.Add("client");
+            if (c.Value.Auth is not null) { start.ArgumentList.Add("--auth"); start.ArgumentList.Add(c.Value.Auth); }
+            start.ArgumentList.Add(c.Value.Url);
+            start.ArgumentList.Add($"{engine.Socks}:socks");
+        }
         Process? process;
         lock (_gate)
         {
@@ -609,7 +637,7 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger) : IDisposable
         for (var i = 0; i < 40 && !cancellationToken.IsCancellationRequested; i++)
         {
             if (process.HasExited) break;
-            if (await ProbeSocksAsync(engine.Socks, cancellationToken))
+            if (await (kind == "dnscrypt" ? ProbeTcpAsync(engine.Socks, cancellationToken) : ProbeSocksAsync(engine.Socks, cancellationToken)))
             {
                 lock (_gate) _proxyState[kind] = "ready";
                 return "ready";
@@ -629,7 +657,7 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger) : IDisposable
         {
             lock (_gate) { if (_proxyState[kind] is "starting" or "ready") _proxyState[kind] = "faulted"; }
         }
-        else if (process is not null && await ProbeSocksAsync(engine.Socks, cancellationToken))
+        else if (process is not null && await (kind == "dnscrypt" ? ProbeTcpAsync(engine.Socks, cancellationToken) : ProbeSocksAsync(engine.Socks, cancellationToken)))
         {
             lock (_gate) _proxyState[kind] = "ready";
         }
@@ -648,7 +676,7 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger) : IDisposable
         try
         {
             var dir = ProxyDir(kind);
-            foreach (var f in new[] { "config.json", "client.yaml" })
+            foreach (var f in new[] { "config.json", "client.yaml", "dnscrypt-proxy.toml", "public-resolvers.md" })
             {
                 var p = Path.Combine(dir, f);
                 if (File.Exists(p)) File.Delete(p);
@@ -656,6 +684,67 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger) : IDisposable
         }
         catch { /* best effort: config may hold credentials, retry next stop */ }
         return "stopped";
+    }
+
+
+    // v0.5.6 relay validators (mirror src/lib/methods4.ts). Own server only.
+    private static (string Url, string? Prefix)? ParseWstunnel(string uri)
+    {
+        var m = Regex.Match((uri ?? string.Empty).Trim(),
+            @"^wss://([a-zA-Z0-9.-]+)(?::(\d{1,5}))?(?:/[^\s?#]*)?(?:\?([^#]*))?$", RegexOptions.IgnoreCase);
+        if (!m.Success) return null;
+        var port = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 443;
+        if (!ValidHostPort(m.Groups[1].Value, port)) return null;
+        string? prefix = null;
+        foreach (var part in (m.Groups[3].Success ? m.Groups[3].Value : "").Split('&'))
+            if (part.StartsWith("prefix=")) prefix = Uri.UnescapeDataString(part[7..]);
+        if (prefix is not null && !Regex.IsMatch(prefix, @"^[A-Za-z0-9._-]{1,64}$")) return null;
+        return ($"wss://{m.Groups[1].Value}:{port}", prefix);
+    }
+    private static (string Url, string? Auth)? ParseChisel(string uri)
+    {
+        var m = Regex.Match((uri ?? string.Empty).Trim(),
+            @"^https://(?:([^:@/\s]+):([^@/\s]+)@)?([a-zA-Z0-9.-]+)(?::(\d{1,5}))?/?$", RegexOptions.IgnoreCase);
+        if (!m.Success) return null;
+        var port = m.Groups[4].Success ? int.Parse(m.Groups[4].Value) : 443;
+        if (!ValidHostPort(m.Groups[3].Value, port)) return null;
+        string? auth = null;
+        if (m.Groups[1].Success)
+        {
+            var pass = Uri.UnescapeDataString(m.Groups[2].Value);
+            if (pass.Length < 8) return null;
+            auth = $"{Uri.UnescapeDataString(m.Groups[1].Value)}:{pass}";
+        }
+        return ($"https://{m.Groups[3].Value}:{port}", auth);
+    }
+    private static string? BuildDnscryptToml(string uri)
+    {
+        var allowed = new[] { "quad9-dnscrypt-ip4-filter-pri", "cloudflare", "adguard-dns-doh", "mullvad-doh" };
+        var picked = (uri ?? string.Empty).Split(',')
+            .Select(x => x.Trim()).Where(x => allowed.Contains(x)).Distinct().ToArray();
+        if (picked.Length == 0) picked = ["quad9-dnscrypt-ip4-filter-pri", "cloudflare"];
+        var names = string.Join(", ", picked.Select(x => $"'{x}'"));
+        return "# Wicked VPN generated dnscrypt-proxy.toml (v0.5.6)\n" +
+            $"server_names = [{names}]\nlisten_addresses = ['127.0.0.1:5353']\n" +
+            "ipv4_servers = true\nipv6_servers = false\ndnscrypt_servers = true\ndoh_servers = true\n" +
+            "require_dnssec = true\nrequire_nolog = true\nrequire_nofilter = false\n" +
+            "cache = true\ncache_size = 4096\n[sources]\n  [sources.'public-resolvers']\n" +
+            "  urls = ['https://raw.githubusercontent.com/DNSCrypt/dnscrypt-resolvers/master/v3/public-resolvers.md', 'https://download.dnscrypt.info/resolvers-list/v3/public-resolvers.md']\n" +
+            "  cache_file = 'public-resolvers.md'\n" +
+            "  minisign_key = 'RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3'\n" +
+            "  refresh_delay = 72\n";
+    }
+    private static async Task<bool> ProbeTcpAsync(int port, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var client = new TcpClient();
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(2));
+            await client.ConnectAsync("127.0.0.1", port, cts.Token);
+            return client.Connected;
+        }
+        catch { return false; }
     }
 
     // SOCKS5 greeting probe: 05 01 00 -> expect 05 xx. Proves the local
@@ -860,8 +949,11 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger) : IDisposable
         var q = System.Web.HttpUtility.ParseQueryString(m.Groups[4].Value);
         if (q["insecure"] == "1") return null;
         if (!string.IsNullOrEmpty(q["obfs"]) && q["obfs"] != "salamander") return null;
+        var mport = q["mport"]; // port hopping range, e.g. 20000-30000
+        if (!string.IsNullOrEmpty(mport) &&
+            !Regex.IsMatch(mport, @"^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*$")) return null;
         var sb = new StringBuilder();
-        sb.AppendLine($"server: {host}:{port}");
+        sb.AppendLine($"server: {host}:{(string.IsNullOrEmpty(mport) ? port.ToString() : mport)}");
         sb.AppendLine($"auth: {JsonSerializer.Serialize(password)}");
         sb.AppendLine("tls:");
         sb.AppendLine($"  sni: {q["sni"] ?? host}");

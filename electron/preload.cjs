@@ -40,5 +40,9 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   // credentials; local service only, never stored by the UI).
   proxyStart: (kind, uri) => ipcRenderer.invoke("wicked:proxy-start", String(kind ?? ""), String(uri ?? "")),
   proxyStatus: (kind) => ipcRenderer.invoke("wicked:proxy-status", String(kind ?? "")),
-  proxyStop: (kind) => ipcRenderer.invoke("wicked:proxy-stop", String(kind ?? ""))
+  proxyStop: (kind) => ipcRenderer.invoke("wicked:proxy-stop", String(kind ?? "")),
+  // v0.5.6 VpnHood: key -> DPAPI vault only; connect needs consent flag.
+  vpnhoodProvision: (key) => ipcRenderer.invoke("wicked:vpnhood-provision", String(key ?? "")),
+  vpnhoodConnect: (consent) => ipcRenderer.invoke("wicked:vpnhood-connect", consent === true),
+  vpnhoodStatus: () => ipcRenderer.invoke("wicked:vpnhood-status")
 }));

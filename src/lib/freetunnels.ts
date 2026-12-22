@@ -225,9 +225,9 @@ export const FREE_TUNNELS: FreeTunnel[] = [
     steps: "Only via official app/store listing, eyes open. Wicked does not bundle, drive, or recommend it as default." }),
   T({ id: "vpnhood-own", name: "VpnHood (own server, access key)", action: "key-import", rank: 52, group: "alternative",
     url: "https://www.vpnhood.com/vpnhood-server/",
-    free: "LGPL-2.1 open-source engine/client/server (audited); run VpnHood SERVER on your Oracle/home/VPS, connect with an access key. Wicked Core already has a VpnHood adapter (pinned NuGet, DPAPI vault) that fails closed until kill-switch proof.",
+    free: "LGPL-2.1 open-source engine/client/server (audited); run VpnHood SERVER on your Oracle/home/VPS, connect with an access key. Wicked Core already has a VpnHood adapter (pinned NuGet, DPAPI vault) finished v0.5.6 with consent-gated connect (no proven kill switch yet).",
     limits: "WireGuard stays primary. LGPL compliance (notices, library source, relink/replace assemblies; share modifications to VpnHood itself) + lawyer review before selling. Never ship sample/shared keys.",
-    steps: "Install VpnHood SERVER on one Linux VPS (server/vpnhood/README.md) → generate access key → paste here to validate format (key never shown/stored by UI) → provision into Wicked Core vault per service README → connect → IP moves." }),
+    steps: "Install VpnHood SERVER on one Linux VPS (server/vpnhood/README.md) → generate access key → paste in Settings v0.5.6 panel → DPAPI vault → consent → Connect VpnHood → IP moves." }),
 
 
   T({ id: "planet-guide", name: "Planet VPN Free (official app)", action: "guide", rank: 29, group: "provider",
@@ -398,9 +398,9 @@ export function validateImport(text: string): ImportVerdict {
  *  the key is never echoed, stored by the UI, or sent anywhere. */
 export function validateVpnHoodAccessKey(text: string): { ok: boolean; detail: string } {
   const t = String(text ?? "").trim();
-  if (t.length < 40 || t.length > 4096 || /\s/.test(t) || !/^[A-Za-z0-9+/=_\-.]+$/.test(t))
+  if (t.length < 40 || t.length > 4096 || /\s/.test(t) || !/^(vh:)?[A-Za-z0-9+/=_\-.]+$/.test(t))
     return { ok: false, detail: "Not a VpnHood access-key shape (single opaque token from your own VpnHood SERVER)." };
-  return { ok: true, detail: "VpnHood access-key shape OK (key not shown/stored). Provision it into Wicked Core's DPAPI vault per service/Wicked.Core/README.md — engine fails closed until kill-switch proof, WireGuard stays primary." };
+  return { ok: true, detail: "VpnHood access-key shape OK (key not shown/stored). Save it in Settings → v0.5.6 panel → DPAPI vault, tick consent, Connect VpnHood, verify IP moves. No proven kill switch yet." };
 }
 
 const S14 = {
