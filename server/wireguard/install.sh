@@ -56,6 +56,7 @@ sysctl --system >/dev/null
 # If UFW is active, add only the required UDP listener rule.
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
   ufw allow "$PORT/udp" comment 'Wicked WireGuard'
+  ufw route allow in on wg0 out on "$IFACE"
 fi
 systemctl enable --now fail2ban
 systemctl enable wg-quick@wg0
