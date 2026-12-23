@@ -13,8 +13,8 @@ const loadInfo = (key: string): IpInfo | null => {
   try { const v = JSON.parse(localStorage.getItem(key) || "null"); return v && v.ip ? v : null; } catch { return null; }
 };
 
-export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleActive }: {
-  lang: Lang; phase: string; locations: Loc[]; selected: string; onSelect: (l: any) => void; simpleActive?: string;
+export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleActive, simple }: {
+  lang: Lang; phase: string; locations: Loc[]; selected: string; onSelect: (l: any) => void; simpleActive?: string; simple?: boolean;
 }) {
   const connected = phase === "connected" || Boolean(simpleActive);
   const [before, setBefore] = useState<IpInfo | null>(() => loadInfo("wicked.ipBefore"));
@@ -102,7 +102,7 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
             return <circle key={l.id} cx={p.x} cy={p.y} r=".75" fill={l.sample ? "none" : "#58a6ff"}
               stroke={l.sample ? "#d29922" : "#58a6ff"} strokeWidth=".3" style={{ cursor: "pointer" }}
               onClick={() => onSelect(l)}><title>{l.city}, {l.country}{l.sample ? " (sample — cannot tunnel)" : " (real)"} — click to select</title></circle>; })}
-          {locationsByProvider(provider).map(l => { const p = projectMap(l.lat, l.lon);
+          {!simple && locationsByProvider(provider).map(l => { const p = projectMap(l.lat, l.lon);
             return <circle key={l.id} cx={p.x} cy={p.y} r=".85" fill="#f778ba" stroke="#fff" strokeWidth=".22"
               style={{ cursor: "pointer" }} onClick={() => setPickedFree(l)}>
               <title>{l.provider} — {l.city}, {l.country} (provider free location, not Wicked) — click</title></circle>; })}
@@ -150,7 +150,7 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
           aria-label="Toggle auto IP check" onClick={() => setAuto(v => {
             localStorage.setItem("wicked.ipAutoCheck", v ? "0" : "1"); return !v; })}><i/></button></div>
       {msg && <div className="module-foot">{msg}</div>}
-      <div className="setting-row"><div><b>{lang === "es" ? "Ubicaciones gratis de proveedores" : "Free provider locations"} ({locationsByProvider(provider).length}/{FREE_LOCATIONS.length})</b>
+      {!simple && <><div className="setting-row"><div><b>{lang === "es" ? "Ubicaciones gratis de proveedores" : "Free provider locations"} ({locationsByProvider(provider).length}/{FREE_LOCATIONS.length})</b>
         <small>{FREE_LOCATION_NOTE}</small></div>
         <select value={provider} aria-label="Filter free locations by provider" onChange={e => setProvider(e.target.value)}>
           <option value="all">{lang === "es" ? "Todos los proveedores" : "All providers"}</option>
@@ -167,9 +167,10 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
       </div>
       {NO_PIN_FREE.map(n => <div className="setting-row" key={n.provider}><div>
         <b>{n.provider}</b><small>{n.detail} (no map pin — location automatic/varies, not invented)</small></div></div>)}
-    </section>
+    </>}
+      </section>
 
-    <section className="module"><div className="module-title"><div>
+    {!simple && <><section className="module"><div className="module-title"><div>
       <h2><ShieldCheck size={17}/> {t7(lang, "privacy")} — {privacy.score}/100 ({privacy.grade})</h2>
       <p>Points only for proven checks. Run DNS/WebRTC/IPv6 leak checks in Security to raise the score honestly.</p></div></div>
       {privacy.lines.map(l => <div className="setting-row" key={l}><div><small>{l}</small></div></div>)}
@@ -197,5 +198,6 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
         ? `Valid ${uriResult.protocol} → ${uriResult.host}:${uriResult.port} (${uriResult.security}). Engine not bundled yet — config validated only.`
         : `Refused: ${uriResult.error}`}</div>}
     </section>
+  </>}
   </>;
 }

@@ -25,10 +25,15 @@ test("simple connect wiring: button, sheet, IPC, vault, bundled scripts", () => 
   const app = read("src/app/App.tsx");
   assert.ok(app.includes("SimpleConnectPanel") && app.includes("simpleConnectAction"));
   assert.ok(app.includes('localStorage.getItem("wicked.advanced")==="1"'), "simple default for new users");
-  assert.ok(app.includes('page==="Settings"&&advanced&&'), "advanced panels hidden in simple mode");
+  assert.ok(app.includes('page==="Advanced"&&advanced&&'), "advanced panels buried in Advanced page");
   const panel = read("src/app/SimpleConnectPanel.tsx");
-  for (const f of ["homeSetup", "homePeerConnect", "vpnhoodProvisionFile", "simpleSave", "torStart", "warpConnect"])
-    assert.ok(panel.includes(f), f);
+  // v0.7.0: main flow is Wicked-server-only; extras live in Advanced.
+  assert.ok(panel.includes("provisionConnect"), "automatic Wicked server");
+  for (const f of ["homeSetup", "torStart", "warpConnect", "importFile"])
+    assert.ok(!panel.includes(f), f + " out of main flow");
+  const free = read("src/app/FreeConnectPanel.tsx");
+  assert.ok(app.includes("<FreeConnectPanel") && app.indexOf("<FreeConnectPanel") > app.indexOf('page==="Advanced"'),
+    "extra connections buried in Advanced");
   const main = read("electron/main.cjs");
   assert.ok(main.includes("wicked:home-setup") && main.includes("-Verb RunAs"), "UAC, never silent");
   assert.ok(main.includes("CONSENT_REQUIRED"));
@@ -38,7 +43,7 @@ test("simple connect wiring: button, sheet, IPC, vault, bundled scripts", () => 
   const vault = read("service/Wicked.Core/Engine/SimpleTunnelVault.cs");
   assert.ok(vault.includes("ProtectedData.Protect") && vault.includes("BuiltinAdministratorsSid"));
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "0.6.2");
+  assert.equal(pkg.version, "0.7.0");
   const res = JSON.stringify(pkg.build.extraResources);
   assert.ok(res.includes("Setup-WickedHomeServer.ps1") && res.includes("Setup-VpnHoodServer.ps1"),
     "home scripts bundled in installer");
@@ -63,9 +68,9 @@ test("v0.6.1 audit fixes: consent, allowlist, disconnect, UAC, save, IP, stale, 
   assert.ok(main.includes("60000"), "save size by encoded bytes");
   const panel = read("src/app/SimpleConnectPanel.tsx");
   assert.ok(panel.includes("AbortSignal.timeout(4000)"), "IP lookup timeout");
-  assert.ok(panel.includes("saveFailed"), "save failure shown");
-  assert.ok(panel.includes("needBridge"), "bridge checked");
-  assert.equal(JSON.parse(read("package.json")).version, "0.6.2");
+  assert.ok(panel.includes("SERVICE_UNAVAILABLE"), "bridge failure shown plainly");
+  assert.ok(panel.includes("setFailed(true)"), "retry offered on failure");
+  assert.equal(JSON.parse(read("package.json")).version, "0.7.0");
 });
 
 test("v0.6.1 CONNECT button clickable: glow overlay cannot swallow clicks", () => {

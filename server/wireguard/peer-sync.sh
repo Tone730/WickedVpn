@@ -1,29 +1,50 @@
 #!/bin/sh
-# Run on the WireGuard server (systemd timer every 10s): ask the backend who
-# may stay, ADD provisioned peers (auto-provisioning), REMOVE revoked ones.
-# This is what makes CONNECT auto-provision and admin deny actually kill the
-# tunnel. Env: BACKEND ADMIN_TOKEN SERVER_ID IFACE
-# v0.6.2 fix: the old grep extracted EVERY publicKey in the JSON (including
-# keepPeers) and removed them all, and never added anyone — provisioning
-# could never apply. Parse JSON properly with node (backend dependency).
+# Systemd timer worker: apply the backend's authoritative keep/remove plan.
+# Only public keys are sent by the backend; client private keys never leave devices.
 set -eu
-: "${BACKEND:?}" "${ADMIN_TOKEN:?}"; SERVER_ID="${SERVER_ID:-wicked-1}"; IFACE="${IFACE:-wg0}"
-plan=$(curl -fsS -X POST "$BACKEND/admin/peer-sync" -H "x-admin-token: $ADMIN_TOKEN" \
-  -H 'content-type: application/json' -d "{\"serverId\":\"$SERVER_ID\"}")
-printf '%s' "$plan" | IFACE="$IFACE" node -e '
-let raw="";process.stdin.on("data",c=>raw+=c).on("end",()=>{
-  const plan=JSON.parse(raw); const iface=process.env.IFACE;
-  const {execFileSync}=require("node:child_process");
-  const wg=(...a)=>{try{execFileSync("wg",a,{stdio:"inherit"})}catch(e){console.error("wg failed");}};
-  const keyOk=k=>/^[A-Za-z0-9+/]{43}=$/.test(k||"");
-  for(const p of plan.keepPeers||[]){
-    if(!keyOk(p.publicKey)||!/^10\.8\.0\.\d{1,3}\/32$/.test(p.allowedIps||"")) continue;
-    wg("set",iface,"peer",p.publicKey,"allowed-ips",p.allowedIps);
+: "${BACKEND:?}" "${ADMIN_TOKEN:?}"
+SERVER_ID="${SERVER_ID:-wicked-1}"
+IFACE="${IFACE:-wg0}"
+
+plan=$(curl -fsS --max-time 8 -X POST "$BACKEND/admin/peer-sync" \
+  -H "x-admin-token: $ADMIN_TOKEN" \
+  -H 'content-type: application/json' \
+  -d "{\"serverId\":\"$SERVER_ID\"}")
+
+PLAN="$plan" IFACE="$IFACE" node <<'NODE'
+const { execFileSync } = require("node:child_process");
+const plan = JSON.parse(process.env.PLAN);
+  if (plan.ok !== true) throw new Error("backend returned an unsuccessful peer-sync plan");
+  if (!Array.isArray(plan.keepPeers) || !Array.isArray(plan.remove))
+    throw new Error("backend peer-sync plan has an invalid shape");
+  const iface = process.env.IFACE;
+  if (!/^[A-Za-z0-9_.:-]{1,15}$/.test(iface))
+    throw new Error("invalid WireGuard interface name");
+  const keyOk = key => typeof key === "string" && /^[A-Za-z0-9+/]{43}=$/.test(key);
+  const ipOk = value => {
+    const match = /^10\.8\.0\.(\d{1,3})\/32$/.exec(value || "");
+    const host = match ? Number(match[1]) : 0;
+    return host >= 2 && host <= 254;
+  };
+  // Validate the complete plan before applying any peer changes.
+  for (const peer of plan.keepPeers) {
+    if (!keyOk(peer.publicKey) || (peer.allowedIps && !ipOk(peer.allowedIps)))
+      throw new Error("invalid keepPeers entry; refusing to change WireGuard");
   }
-  for(const r of plan.remove||[]){
-    if(!keyOk(r.publicKey)) continue;
-    wg("set",iface,"peer",r.publicKey,"remove");
-    console.log("removed peer",r.publicKey,r.reason||"");
+  for (const peer of plan.remove) {
+    if (!keyOk(peer.publicKey))
+      throw new Error("invalid remove entry; refusing to change WireGuard");
   }
-});'
-wg-quick save "$IFACE" >/dev/null 2>&1 || true
+  const run = (...args) => execFileSync(args[0], args.slice(1), { stdio: "inherit" });
+  for (const peer of plan.keepPeers) {
+    if (peer.allowedIps) run("wg", "set", iface, "peer", peer.publicKey, "allowed-ips", peer.allowedIps);
+  }
+  const active = new Set(execFileSync("wg", ["show", iface, "peers"], { encoding: "utf8" }).trim().split(/\s+/).filter(Boolean));
+  for (const peer of plan.remove) {
+    if (active.has(peer.publicKey)) {
+      run("wg", "set", iface, "peer", peer.publicKey, "remove");
+      console.log("removed revoked peer");
+    }
+  }
+NODE
+wg-quick save "$IFACE"

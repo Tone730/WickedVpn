@@ -1,4 +1,4 @@
-# Simple Connect (v0.6.2, plain language)
+# Simple Connect (v0.7.0 deep remake, plain language)
 
 John: "you should of routed all of this through the automatic connect
 button so it can be easy for people to use."
@@ -53,6 +53,18 @@ provisioning. No secrets in browser storage, never logged/echoed.
 
 ## v0.6.1 audit fixes
 Consent prompt for VpnHood auto-connect, success only on ready/connected (polled), simple disconnect stops Tor/proxy/WARP/OpenVPN/Amnezia, UAC path quoting + tree-kill on timeout, 64K IPC frame so large OpenVPN configs save (failure shown), IP check timeout+retry, stale saved-kind cleared, corrupt vault = no tunnel, proxy kind allowlist.
+
+## v0.7.0 deep remake
+- Main flow is ONE thing: CONNECT -> Wicked server automatic. Account
+  number entered once, vaulted in the service, remembered; after that
+  CONNECT provisions directly with no sheet and no choices.
+- Extra connections (home server, import config, Tor/WARP, proxies,
+  catalogs) are extra features buried in Advanced mode (OFF default).
+- Mullvad-style shell: map first (zooms to exit pin on connect, back
+  out on disconnect), one big CONNECT, real server card, honest
+  kill-switch status. Sample locations never appear in simple mode.
+- Kill-switch opt-in (Security, OFF default, experimental) now wires
+  through saved-tunnel and provisioned WireGuard connects.
 
 ## v0.6.2 crash + error surfacing
 

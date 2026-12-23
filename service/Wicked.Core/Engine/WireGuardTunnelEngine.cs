@@ -432,8 +432,9 @@ public sealed class WireGuardTunnelEngine(
                 Phase = stale ? ConnectionPhase.Faulted : ConnectionPhase.Connected,
                 SafeErrorCode = stale ? "HANDSHAKE_STALE" : null,
                 RxBytes = rx, TxBytes = tx, LastHandshakeAt = hsAt, Endpoint = endpoint,
-                UpdatedAt = DateTimeOffset.UtcNow,
-                KillSwitchActive = EngineFeatureFlags.KillSwitchEnforcementAvailable
+                UpdatedAt = DateTimeOffset.UtcNow
+                // KillSwitchActive preserved from connect (read-back verified
+                // there) — never overwritten by the compile-time flag.
             };
         }
         catch { /* keep last known status; polling retries */ }

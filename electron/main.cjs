@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, nativeImage } = require("electron");
+const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, nativeImage, shell } = require("electron");
 const net = require("node:net");
 const fs = require("node:fs");
 // v0.6.2: NEVER silent-close. An import/connect exception must surface as a
@@ -285,7 +285,7 @@ ipcMain.handle("wicked:simple-save", async (event, kind, config) => {
   return requestService({ command: "simple-save",
     layerConfig: JSON.stringify({ kind, config }) }, 15000);
 });
-ipcMain.handle("wicked:provision-connect", async (event, accountNumber, backendUrl) => {
+ipcMain.handle("wicked:provision-connect", async (event, accountNumber, backendUrl, killSwitch) => {
   assertTrustedFrame(event);
   const acct = typeof accountNumber === "string" ? accountNumber.replace(/\D/g, "") : "";
   if (acct && acct.length !== 16)
@@ -297,7 +297,7 @@ ipcMain.handle("wicked:provision-connect", async (event, accountNumber, backendU
       detail: "Backend must be HTTPS." };
   try {
     return await requestService({ command: "provision-connect",
-      layerConfig: JSON.stringify({ accountNumber: acct, backendUrl: url }) }, 115000);
+      layerConfig: JSON.stringify({ accountNumber: acct, backendUrl: url, killSwitch: killSwitch === true }) }, 115000);
   } catch (e) {
     return { success: false, command: "provision-connect",
       errorCode: String(e && e.message || "SERVICE_UNAVAILABLE"),
@@ -308,10 +308,11 @@ ipcMain.handle("wicked:account-status", async event => {
   assertTrustedFrame(event);
   return requestService({ command: "account-status" }, 10000);
 });
-ipcMain.handle("wicked:simple-connect", async (event, consent) => {
+ipcMain.handle("wicked:simple-connect", async (event, consent, killSwitch) => {
   assertTrustedFrame(event);
   return requestService({ command: "simple-connect",
-    consentNoKillSwitch: consent === true }, 90000);
+    consentNoKillSwitch: consent === true,
+    layerConfig: JSON.stringify({ killSwitch: killSwitch === true }) }, 90000);
 });
 ipcMain.handle("wicked:disconnect", async event => {
   assertTrustedFrame(event);
@@ -382,13 +383,13 @@ ipcMain.handle("wicked:set-tray", async (event, enabled) => {
     tray = new Tray(icon);
     tray.setToolTip("WICKED VPN");
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: "Show WICKED VPN", click: () => { mainWindow?.show(); mainWindow?.focus(); } },
+      { label: "Show WICKED VPN", click: () => showMainWindow() },
       { type: "separator" },
-      { label: "Quit", click: () => app.quit() },
+      { label: "Quit", click: () => { app.isQuitting = true; app.quit(); } },
     ]));
     tray.on("click", () => {
-      if (!mainWindow) return;
-      mainWindow.isVisible() ? mainWindow.hide() : (mainWindow.show(), mainWindow.focus());
+      if (!mainWindow || mainWindow.isDestroyed()) { showMainWindow(); return; }
+      mainWindow.isVisible() ? mainWindow.hide() : showMainWindow();
     });
     return { ok: true };
   } catch { tray = null; return { ok: false, error: "TRAY_UNAVAILABLE" }; }
@@ -423,6 +424,11 @@ ipcMain.handle("wicked:notify", async (event, title, body) => {
   } catch { return { ok: false, error: "NOTIFICATION_FAILED" }; }
 });
 
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show(); mainWindow.focus();
+}
 function createWindow() {
   const win = new BrowserWindow({
     width: 1440,
@@ -440,7 +446,12 @@ function createWindow() {
     }
   });
 
-  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    // Official links open in the real browser (https only); app window
+    // itself never navigates away.
+    if (/^https:\/\//i.test(url)) shell.openExternal(url).catch(() => {});
+    return { action: "deny" };
+  });
   win.webContents.on("render-process-gone", (_e, details) => {
     crashLog("render-process-gone", details && details.reason);
     if (!win.isDestroyed()) win.reload(); // visible recovery, never silent close
@@ -454,6 +465,11 @@ function createWindow() {
   });
 
   mainWindow = win;
+  win.on("close", (event) => {
+    // Tray ON (opt-in): close hides to tray instead of quitting, so the
+    // tunnel UI is always one click away. Tray OFF: normal quit.
+    if (tray && !app.isQuitting) { event.preventDefault(); win.hide(); }
+  });
   win.on("closed", () => { if (mainWindow === win) mainWindow = null; });
   if (isDev) win.loadURL(DEV_ORIGIN);
   else win.loadFile(path.join(__dirname, "../dist/index.html"));

@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup, verifyStripeWebhook, verifyPayPalWebhook, handlePaymentEvent, adminPayments, reportServerHealth, adminHealth, pickServer, createTicket, userTickets, replyTicket, adminTickets, adminTicketAction, requestConnection, userPortForward, releasePortForward, portForwardSyncPlan, adminPortForwards, hashAccount, transparencyReport, warrantCanary, recordLegalRequest, rejectPersonalFields, adminCreateDedicatedToken, redeemDedicatedToken, adminDedicated, registerEnvServer } from "./core.mjs";
 import { sendSmtp } from "./smtp.mjs";
+import { requiresAdminTotp } from "./security.mjs";
 let store = createStore();
 const dataFile = process.env.DATA_FILE;
 if (dataFile && existsSync(dataFile)) { try { store = deserializeStore(readFileSync(dataFile,"utf8")); console.log("loaded",dataFile); } catch(e){ console.error("DATA_FILE load failed, starting empty",e.message); } }
@@ -33,12 +34,17 @@ async function adminGate(req,res,write,superOnly=false){
   const role = adminRole(process.env, req.headers["x-admin-token"]) || await oidcRole(req);
   if(superOnly && role !== "super"){ send(res,403,{ok:false,error:"Super admin only."}); return null; }
   if(!role || !roleCan(role,write)){ if(!role) recordSecurityEvent(store,{kind:"admin-login-fail",ip:req.socket.remoteAddress,detail:req.url}); save(); send(res,401,{ok:false,error:role?"Viewer role is read-only.":"Admin disabled or bad token."}); return null; }
-  if(write && !totpValid(process.env.ADMIN_TOTP_SECRET, req.headers["x-admin-otp"])){
+  if (requiresAdminTotp(req, write, Boolean(adminRole(process.env, req.headers["x-admin-token"]))) && !totpValid(process.env.ADMIN_TOTP_SECRET, req.headers["x-admin-otp"])){
     recordSecurityEvent(store,{kind:"admin-login-fail",ip:req.socket.remoteAddress,detail:"2fa"}); save(); send(res,401,{ok:false,error:"Admin 2FA code required/invalid (x-admin-otp)."}); return null; }
   return role;
 }
 const server = createServer(async (req, res) => {
-  const ip = req.socket.remoteAddress || "unknown";
+  // Behind Caddy every socket is loopback; real client is X-Forwarded-For
+  // (only trusted from loopback, i.e. our own reverse proxy).
+  const sock = req.socket.remoteAddress || "unknown";
+  const xff = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  const ip = (sock === "127.0.0.1" || sock === "::1") && xff ? xff : sock;
+  const localSync = (sock === "127.0.0.1" || sock === "::1") && !xff;
   const url0 = new URL(req.url, "http://localhost");
   // Honeypot: paths no real client uses. Any hit = scanner/probe. Fake 404.
   if (["/admin/login","/.env","/wp-admin","/config","/account/free","/debug"].includes(url0.pathname)) {
@@ -48,7 +54,7 @@ const server = createServer(async (req, res) => {
   const lock = isLockedOut(store, ip);
   if (lock.locked && url0.pathname.startsWith("/account")) return send(res, 429, { ok:false, error:"Too many failed attempts — temporarily locked out.", retryAfterMs: lock.retryAfterMs });
   if ((url0.pathname === "/account/connect" || url0.pathname === "/account") && !allowProvision(ip)) { recordSecurityEvent(store, { kind:"rate-limit", ip, detail:"provision "+url0.pathname }); return send(res, 429, { ok:false, error:"Too many provisioning attempts — wait a minute." }); }
-  if (!allow(ip)) { recordSecurityEvent(store, { kind:"rate-limit", ip, detail:url0.pathname }); return send(res, 429, { ok:false, error:"Too many requests — wait a minute." }); }
+  if (!localSync && !allow(ip)) { // local peer-sync never rate-limited out recordSecurityEvent(store, { kind:"rate-limit", ip, detail:url0.pathname }); return send(res, 429, { ok:false, error:"Too many requests — wait a minute." }); }
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url, "http://localhost");
   if (req.method === "GET" && url.pathname === "/health") return send(res,200,health(store));
@@ -164,5 +170,11 @@ const server = createServer(async (req, res) => {
   return send(res,404,{ok:false,error:"Not found."});
 });
 const reg = registerEnvServer(store, process.env);
-setInterval(() => { registerEnvServer(store, process.env); }, 60000).unref(); // own-server health stays fresh console.log(reg.ok ? `registered own server ${reg.server.id} ${reg.server.host}:${reg.server.port}` : reg.error); save();
-server.listen(port,()=>console.log(`wicked-vpn-backend listening on ${port}`));
+if (reg.ok) console.log(`registered own server ${reg.server.id} ${reg.server.host}:${reg.server.port}`);
+else if (process.env.WICKED_SERVER_HOST || process.env.WICKED_SERVER_WG_PUBLIC_KEY) console.error(reg.error);
+save(); // Persist self-registration immediately, including across a first restart.
+setInterval(() => {
+  const refreshed = registerEnvServer(store, process.env);
+  if (refreshed.ok) save(); // Keep server health timestamps durable.
+}, 60000).unref();
+server.listen(port, process.env.HOST || "127.0.0.1", ()=>console.log(`wicked-vpn-backend listening on ${process.env.HOST || "127.0.0.1"}:${port}`)); // loopback only behind Caddy HTTPS
