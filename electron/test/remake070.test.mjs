@@ -41,7 +41,7 @@ test("v0.7.5 kill switch opt-in wired through every WireGuard connect", () => {
   assert.ok(main.includes("killSwitch: killSwitch === true"));
   const svc = read("service/Wicked.Core/Ipc/WickedPipeServer.cs");
   assert.ok(svc.includes('new WireGuardConnectRequest("simple-tunnel", conf, killOptIn)'));
-  assert.ok(svc.includes('new WireGuardConnectRequest("wicked-server", config, killOptIn)'));
+  assert.ok(svc.includes('new WireGuardConnectRequest("wicked-server", config, provisionKillOptIn)'));
   // Honest: never claimed proven.
   assert.ok(app.includes("Not proven leak-proof yet") || app.includes("still needs the Windows proof"));
 });

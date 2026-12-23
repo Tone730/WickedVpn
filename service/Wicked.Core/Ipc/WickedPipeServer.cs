@@ -669,7 +669,7 @@ public sealed class WickedPipeServer(
                 // vaulted DPAPI on first use; keypair is generated in-service;
                 // only the public key leaves the PC. No manual config file.
                 try {
-                    string? account = null; string? backendUrl = null; var killOptIn = false;
+                    string? account = null; string? backendUrl = null; var provisionKillOptIn = false;
                     if (!string.IsNullOrWhiteSpace(request.LayerConfig)) {
                         using var doc = JsonDocument.Parse(request.LayerConfig);
                         if (doc.RootElement.TryGetProperty("accountNumber", out var a))
@@ -677,7 +677,7 @@ public sealed class WickedPipeServer(
                         if (doc.RootElement.TryGetProperty("backendUrl", out var b))
                             backendUrl = b.GetString();
                         if (doc.RootElement.TryGetProperty("killSwitch", out var k))
-                            killOptIn = k.GetBoolean();
+                            provisionKillOptIn = k.GetBoolean();
                     }
                     var digits = new string((account ?? "").Where(char.IsDigit).ToArray());
                     if (digits.Length == 16) SimpleTunnelVault.SaveAccount(digits);
@@ -692,11 +692,11 @@ public sealed class WickedPipeServer(
                     // retry covers that window instead of failing John.
                     try {
                         await wireGuardEngine.ConnectWireGuardAsync(
-                            new WireGuardConnectRequest("wicked-server", config, killOptIn), cancellationToken);
+                            new WireGuardConnectRequest("wicked-server", config, provisionKillOptIn), cancellationToken);
                     } catch (WireGuardHandshakeException) {
                         await Task.Delay(12000, cancellationToken);
                         await wireGuardEngine.ConnectWireGuardAsync(
-                            new WireGuardConnectRequest("wicked-server", config, killOptIn), cancellationToken);
+                            new WireGuardConnectRequest("wicked-server", config, provisionKillOptIn), cancellationToken);
                     }
                     response = new IpcResponse(true, "provision-connect",
                         wireGuardEngine.Status, null, "wireguard");
