@@ -10,7 +10,7 @@ test("simple connect: saved tunnel auto-connects, nothing saved opens 3 choices"
   assert.equal(simpleConnectAction({ connected: false, transitioning: false, busy: false, hasSavedTunnel: false }), "choose");
   assert.equal(simpleConnectAction({ connected: true, transitioning: false, busy: false, hasSavedTunnel: true }), "disconnect");
   assert.equal(simpleConnectAction({ connected: false, transitioning: true, busy: false, hasSavedTunnel: true }), "working");
-  assert.deepEqual([...SIMPLE_CHOICES], ["home", "import", "free"]);
+  assert.deepEqual([...SIMPLE_CHOICES], ["wicked", "home", "import", "free"]);
 });
 
 test("simple connect: plain EN/ES words + plain errors with retry", () => {
@@ -38,7 +38,7 @@ test("simple connect wiring: button, sheet, IPC, vault, bundled scripts", () => 
   const vault = read("service/Wicked.Core/Engine/SimpleTunnelVault.cs");
   assert.ok(vault.includes("ProtectedData.Protect") && vault.includes("BuiltinAdministratorsSid"));
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "0.6.1");
+  assert.equal(pkg.version, "0.6.2");
   const res = JSON.stringify(pkg.build.extraResources);
   assert.ok(res.includes("Setup-WickedHomeServer.ps1") && res.includes("Setup-VpnHoodServer.ps1"),
     "home scripts bundled in installer");
@@ -65,7 +65,7 @@ test("v0.6.1 audit fixes: consent, allowlist, disconnect, UAC, save, IP, stale, 
   assert.ok(panel.includes("AbortSignal.timeout(4000)"), "IP lookup timeout");
   assert.ok(panel.includes("saveFailed"), "save failure shown");
   assert.ok(panel.includes("needBridge"), "bridge checked");
-  assert.equal(JSON.parse(read("package.json")).version, "0.6.1");
+  assert.equal(JSON.parse(read("package.json")).version, "0.6.2");
 });
 
 test("v0.6.1 CONNECT button clickable: glow overlay cannot swallow clicks", () => {

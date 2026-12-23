@@ -27,7 +27,7 @@ public sealed class WickedPipeServer(
     private const int MaxCommandCharacters = 32;
     private const int MaxProfileIdCharacters = 128;
     private const int MaxCredentialReferenceCharacters = 128;
-    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(55);
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(110);
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
     private static JsonSerializerOptions CreateJsonOptions()
@@ -298,9 +298,11 @@ public sealed class WickedPipeServer(
                         cancellationToken);
                     response = new IpcResponse(true, "connect-wireguard", wireGuardEngine.Status);
                 }
-                catch (ArgumentException)
+                catch (ArgumentException ex)
                 {
-                    response = new IpcResponse(false, "connect-wireguard", engine.Status, "INVALID_WIREGUARD_CONFIG");
+                    // Validator detail is secret-free (never echoes values).
+                    response = new IpcResponse(false, "connect-wireguard", engine.Status,
+                        "INVALID_WIREGUARD_CONFIG", ex.Message);
                 }
                 catch (WireGuardHandshakeException)
                 {
@@ -651,6 +653,59 @@ public sealed class WickedPipeServer(
                     response = new IpcResponse(false, "simple-connect", wireGuardEngine.Status, "HANDSHAKE_TIMEOUT");
                 } catch (Exception) {
                     response = new IpcResponse(false, "simple-connect", engine.Status, "SIMPLE_CONNECT_FAILED");
+                }
+                break;
+            case "account-status":
+                // Whether an account is vaulted — never the number itself.
+                response = new IpcResponse(true, "account-status", engine.Status, null,
+                    SimpleTunnelVault.LoadAccount() is null ? "none" : "saved");
+                break;
+            case "provision-connect":
+                // v0.6.2: CONNECT auto-provisions from John's Wicked server.
+                // LayerConfig JSON {accountNumber?, backendUrl?}: account is
+                // vaulted DPAPI on first use; keypair is generated in-service;
+                // only the public key leaves the PC. No manual config file.
+                try {
+                    string? account = null; string? backendUrl = null;
+                    if (!string.IsNullOrWhiteSpace(request.LayerConfig)) {
+                        using var doc = JsonDocument.Parse(request.LayerConfig);
+                        if (doc.RootElement.TryGetProperty("accountNumber", out var a))
+                            account = a.GetString();
+                        if (doc.RootElement.TryGetProperty("backendUrl", out var b))
+                            backendUrl = b.GetString();
+                    }
+                    var digits = new string((account ?? "").Where(char.IsDigit).ToArray());
+                    if (digits.Length == 16) SimpleTunnelVault.SaveAccount(digits);
+                    else digits = SimpleTunnelVault.LoadAccount() ?? "";
+                    if (digits.Length != 16)
+                        throw new WickedProvisioner.ProvisionException("ACCOUNT_REQUIRED",
+                            "Enter your 16-digit Wicked account number once — after that CONNECT is automatic.");
+                    var config = await WickedProvisioner.ProvisionConfigAsync(
+                        digits, backendUrl, cancellationToken);
+                    SimpleTunnelVault.Save("wireguard", config);
+                    // Peer applies on the server's 10s sync; one handshake
+                    // retry covers that window instead of failing John.
+                    try {
+                        await wireGuardEngine.ConnectWireGuardAsync(
+                            new WireGuardConnectRequest("wicked-server", config, false), cancellationToken);
+                    } catch (WireGuardHandshakeException) {
+                        await Task.Delay(12000, cancellationToken);
+                        await wireGuardEngine.ConnectWireGuardAsync(
+                            new WireGuardConnectRequest("wicked-server", config, false), cancellationToken);
+                    }
+                    response = new IpcResponse(true, "provision-connect",
+                        wireGuardEngine.Status, null, "wireguard");
+                } catch (WickedProvisioner.ProvisionException ex) {
+                    response = new IpcResponse(false, "provision-connect",
+                        wireGuardEngine.Status, ex.Code, ex.Message);
+                } catch (WireGuardHandshakeException) {
+                    response = new IpcResponse(false, "provision-connect",
+                        wireGuardEngine.Status, "HANDSHAKE_TIMEOUT",
+                        "Server did not answer (handshake timeout). Check internet, then retry.");
+                } catch (Exception) {
+                    response = new IpcResponse(false, "provision-connect",
+                        wireGuardEngine.Status, "PROVISION_FAILED",
+                        "Provisioning failed. Nothing is connected — retry.");
                 }
                 break;
             case "simple-disconnect":

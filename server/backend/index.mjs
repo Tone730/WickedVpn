@@ -1,14 +1,14 @@
 // Zero-dependency HTTP server. DATA_FILE=/path/data.json persists grants across restarts.
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
-import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup, verifyStripeWebhook, verifyPayPalWebhook, handlePaymentEvent, adminPayments, reportServerHealth, adminHealth, pickServer, createTicket, userTickets, replyTicket, adminTickets, adminTicketAction, requestConnection, userPortForward, releasePortForward, portForwardSyncPlan, adminPortForwards, hashAccount, transparencyReport, warrantCanary, recordLegalRequest, rejectPersonalFields, adminCreateDedicatedToken, redeemDedicatedToken, adminDedicated } from "./core.mjs";
+import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup, verifyStripeWebhook, verifyPayPalWebhook, handlePaymentEvent, adminPayments, reportServerHealth, adminHealth, pickServer, createTicket, userTickets, replyTicket, adminTickets, adminTicketAction, requestConnection, userPortForward, releasePortForward, portForwardSyncPlan, adminPortForwards, hashAccount, transparencyReport, warrantCanary, recordLegalRequest, rejectPersonalFields, adminCreateDedicatedToken, redeemDedicatedToken, adminDedicated, registerEnvServer } from "./core.mjs";
 import { sendSmtp } from "./smtp.mjs";
 let store = createStore();
 const dataFile = process.env.DATA_FILE;
 if (dataFile && existsSync(dataFile)) { try { store = deserializeStore(readFileSync(dataFile,"utf8")); console.log("loaded",dataFile); } catch(e){ console.error("DATA_FILE load failed, starting empty",e.message); } }
 else if (dataFile) store.persistent = true;
 function save(){ if(!dataFile) return; try{ writeFileSync(dataFile+".tmp",serializeStore(store)); renameSync(dataFile+".tmp",dataFile); }catch(e){ console.error("save failed",e.message); } }
-const allow = makeRateLimiter(); const port = Number(process.env.PORT || 8080);
+const allow = makeRateLimiter(); const allowProvision = makeRateLimiter(10, 60000); const port = Number(process.env.PORT || 8080);
 function send(res, code, body, type="application/json") {
   res.writeHead(code, { "content-type": type, "access-control-allow-origin": "*",
     "access-control-allow-headers": "content-type, x-admin-token, x-admin-otp, authorization, stripe-signature",
@@ -47,6 +47,7 @@ const server = createServer(async (req, res) => {
   }
   const lock = isLockedOut(store, ip);
   if (lock.locked && url0.pathname.startsWith("/account")) return send(res, 429, { ok:false, error:"Too many failed attempts — temporarily locked out.", retryAfterMs: lock.retryAfterMs });
+  if ((url0.pathname === "/account/connect" || url0.pathname === "/account") && !allowProvision(ip)) { recordSecurityEvent(store, { kind:"rate-limit", ip, detail:"provision "+url0.pathname }); return send(res, 429, { ok:false, error:"Too many provisioning attempts — wait a minute." }); }
   if (!allow(ip)) { recordSecurityEvent(store, { kind:"rate-limit", ip, detail:url0.pathname }); return send(res, 429, { ok:false, error:"Too many requests — wait a minute." }); }
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url, "http://localhost");
@@ -162,4 +163,6 @@ const server = createServer(async (req, res) => {
   }
   return send(res,404,{ok:false,error:"Not found."});
 });
+const reg = registerEnvServer(store, process.env);
+setInterval(() => { registerEnvServer(store, process.env); }, 60000).unref(); // own-server health stays fresh console.log(reg.ok ? `registered own server ${reg.server.id} ${reg.server.host}:${reg.server.port}` : reg.error); save();
 server.listen(port,()=>console.log(`wicked-vpn-backend listening on ${port}`));

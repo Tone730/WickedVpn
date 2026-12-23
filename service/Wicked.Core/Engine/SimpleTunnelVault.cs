@@ -90,6 +90,56 @@ public static class SimpleTunnelVault
     {
         var path = SecretPath();
         if (File.Exists(path)) File.Delete(path);
+        var account = AccountPath();
+        if (File.Exists(account)) File.Delete(account);
+    }
+
+    // v0.6.2: account number vault (DPAPI, service-only). UI learns only
+    // whether one is saved, never the number itself after entry.
+    private static string AccountPath()
+    {
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        return Path.Combine(root, "WickedVPN", "Secrets", "account.dpapi");
+    }
+    public static void SaveAccount(string digits)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("DPAPI vault requires Windows.");
+        if (digits.Length != 16 || !digits.All(char.IsDigit))
+            throw new ArgumentException("Account number must be 16 digits.");
+        var clear = Encoding.UTF8.GetBytes(digits);
+        try
+        {
+            var path = AccountPath();
+            var dir = Path.GetDirectoryName(path)!;
+            Directory.CreateDirectory(Path.GetDirectoryName(dir)!);
+            Directory.CreateDirectory(dir);
+            ProtectDirectory(dir);
+            var encrypted = ProtectedData.Protect(clear, Entropy, DataProtectionScope.LocalMachine);
+            var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllBytes(tmp, encrypted);
+            ProtectFile(tmp);
+            File.Move(tmp, path, true);
+        }
+        finally { CryptographicOperations.ZeroMemory(clear); }
+    }
+    public static string? LoadAccount()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+            var path = AccountPath();
+            if (!File.Exists(path)) return null;
+            var clear = ProtectedData.Unprotect(File.ReadAllBytes(path), Entropy,
+                DataProtectionScope.LocalMachine);
+            try
+            {
+                var digits = Encoding.UTF8.GetString(clear);
+                return digits.Length == 16 && digits.All(char.IsDigit) ? digits : null;
+            }
+            finally { CryptographicOperations.ZeroMemory(clear); }
+        }
+        catch { return null; } // corrupt vault = no account, never throw
     }
 
     private static void ProtectDirectory(string dir)

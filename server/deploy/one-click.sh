@@ -21,7 +21,7 @@ if [ ! -f /etc/wicked-vpn/backend.env ]; then
   { echo "PORT=8080"
     echo "ADMIN_TOKEN=$(openssl rand -hex 32)"
     echo "DATA_FILE=/var/lib/wicked-vpn/data.json"
-    echo "ACCESS_PRIVATE_KEY_B64=$(openssl rand -base64 32 | tr -d '\n')"
+    echo "ACCESS_PRIVATE_KEY_B64=$(node -e 'const{generateKeyPairSync}=require("node:crypto");const{privateKey}=generateKeyPairSync("ed25519");console.log(privateKey.export({format:"der",type:"pkcs8"}).toString("base64"))')"
   } > /etc/wicked-vpn/backend.env
   chmod 600 /etc/wicked-vpn/backend.env
   echo "Created /etc/wicked-vpn/backend.env; read the admin token locally."
@@ -49,4 +49,4 @@ wg show wg0 >/dev/null
 echo "Backend health: OK"
 echo "WireGuard: active on UDP $PORT."
 echo "Open UDP $PORT in the VPS/cloud firewall. Host firewall rules were not globally replaced."
-echo "Next: configure the server in Wicked Admin and create a client profile."
+bash "$SCRIPT_DIR/deploy/update-server.sh"
