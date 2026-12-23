@@ -707,7 +707,7 @@ public sealed class WickedPipeServer(
                 } catch (WireGuardHandshakeException) {
                     response = new IpcResponse(false, "provision-connect",
                         wireGuardEngine.Status, "HANDSHAKE_TIMEOUT",
-                        "Server did not answer (handshake timeout). Check internet, then retry.");
+                        "Server did not answer (handshake timeout, UDP 51820). Disconnect any other VPN (e.g. Mullvad), check internet, then retry.");
                 } catch (Exception ex) {
                     // v0.7.6: exact reason, sanitized — never generic.
                     response = new IpcResponse(false, "provision-connect",

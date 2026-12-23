@@ -8,7 +8,7 @@ export function isLoopbackAddress(address) {
 export function isLocalPeerSyncRequest(req) {
   if (req?.method !== "POST") return false;
   const path = String(req.url ?? "").split("?", 1)[0];
-  return path === "/admin/peer-sync" && isLoopbackAddress(req.socket?.remoteAddress);
+  return (path === "/admin/peer-sync" || path === "/admin/server-health") && isLoopbackAddress(req.socket?.remoteAddress);
 }
 
 export function requiresAdminTotp(req, write, hasValidAdminToken) {

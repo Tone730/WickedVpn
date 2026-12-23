@@ -85,10 +85,11 @@ public sealed class WireGuardTunnelEngine(
                 _installedByUs = false;
             }
 
+            var configText = EnsureIpv6Address(request.ConfigText);
             WireGuardConfigSummary summary;
             try
             {
-                summary = WireGuardConfig.ParseAndValidate(request.ConfigText);
+                summary = WireGuardConfig.ParseAndValidate(configText);
             }
             catch (ArgumentException)
             {
@@ -128,7 +129,7 @@ public sealed class WireGuardTunnelEngine(
                 // pinned to addresses here.
                 var gatewayEndpoints = await ResolveGatewayEndpointsAsync(summary, cancellationToken);
 
-                configPath = WriteConfigFile(request.ConfigText);
+                configPath = WriteConfigFile(configText);
 
                 // Lock down first (loopback/DHCP/gateway only), then start
                 // the tunnel, then re-install with the verified adapter LUID.
@@ -382,10 +383,31 @@ public sealed class WireGuardTunnelEngine(
         finally { _gate.Release(); }
     }
 
+    // v0.7.9: AllowedIPs ::/0 with no IPv6 Address can make the Windows
+    // tunnel service fail route setup. Add a ULA /128 derived from the
+    // IPv4 tunnel address: IPv6 stays blackholed inside the tunnel
+    // (leak-safe, server is IPv4-only) and route setup has an address.
+    // Client-side, so no server update/command is needed.
+    private static string EnsureIpv6Address(string config)
+    {
+        if (!config.Contains("::/0") ||
+            System.Text.RegularExpressions.Regex.IsMatch(config, @"(?im)^\s*Address\s*=.*:"))
+            return config;
+        var m = System.Text.RegularExpressions.Regex.Match(config,
+            @"(?im)^\s*Address\s*=\s*10\.8\.0\.(\d{1,3})/32");
+        if (!m.Success) return config;
+        var host = int.Parse(m.Groups[1].Value);
+        return System.Text.RegularExpressions.Regex.Replace(config,
+            @"(?im)^(\s*Address\s*=\s*10\.8\.0\.\d{1,3}/32)\s*$",
+            $"$1, fd08::{host:x}/128", System.Text.RegularExpressions.RegexOptions.Multiline);
+    }
+
     private async Task<bool> WaitForHandshakeAsync(CancellationToken cancellationToken)
     {
         var wgExe = FindWgExe();
-        if (wgExe is null) return false;
+        if (wgExe is null)
+            throw new InvalidOperationException(
+                "Bundled wg.exe not found — handshake cannot be proven. Reinstall Wicked VPN.");
         var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(20);
         while (DateTimeOffset.UtcNow < deadline)
         {
@@ -401,6 +423,10 @@ public sealed class WireGuardTunnelEngine(
                 }
             }
             catch { /* tunnel may not be queryable yet; keep waiting */ }
+            if (TunnelServiceExists() == false)
+                throw new InvalidOperationException(
+                    "WireGuard tunnel service stopped during connect (adapter/service died). " +
+                    "Disconnect any other VPN (e.g. Mullvad) and retry.");
             await Task.Delay(1000, cancellationToken);
         }
         return false;

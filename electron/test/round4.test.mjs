@@ -13,4 +13,4 @@ test("IPv6 leak honest",()=>{assert.match(panel,/api6\.ipify\.org/);assert.match
 test("split tunnel in Security simple + summary",()=>{assert.match(app,/<SplitTunnelPanel lang=\{lang\}\/>/);assert.match(split,/splitSummary\(split\.mode/);assert.match(lib,/All traffic through the VPN/);});
 test("admin sales premium cards + endpoint",()=>{assert.match(backend,/\/admin\/sales/);assert.match(admin,/sales-grid/);assert.match(admin,/Conversion/);});
 test("salesStats real aggregate",()=>{const s=createStore();createAccount(s,undefined,{autoTrial:true});const r=salesStats(s);assert.equal(r.totalUsers,1);assert.equal(r.trials,1);assert.equal(r.payments,"not-open");});
-test("version 0.7.8 + logos untouched decor",()=>{assert.match(app,/v0\.7\.8/);assert.doesNotMatch(panel,/pointer-events/);});
+test("version 0.7.9 + logos untouched decor",()=>{assert.match(app,/v0\.7\.9/);assert.doesNotMatch(panel,/pointer-events/);});

@@ -11,4 +11,4 @@ test("map pins keyboard accessible",()=>{assert.match(map,/tabIndex=\{0\} role="
 test("page enter + hover lift transform/opacity only",()=>{assert.match(app,/page-enter/);assert.match(css,/wicked-page/);assert.match(css,/\.speed-card:hover\{transform:translateY/);});
 test("a11y forced-colors + live status",()=>{assert.match(css,/forced-colors:active/);assert.match(app,/aria-live="polite"/);assert.match(app,/engine.*live/);});
 test("performance containment",()=>{assert.match(css,/contain:layout paint/);});
-test("version 0.7.8 logos untouched",()=>{assert.match(app,/v0\.7\.8/);assert.match(app,/logo\.svg/);});
+test("version 0.7.9 logos untouched",()=>{assert.match(app,/v0\.7\.9/);assert.match(app,/logo\.svg/);});
