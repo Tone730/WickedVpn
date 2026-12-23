@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup, verifyStripeWebhook, verifyPayPalWebhook, handlePaymentEvent, adminPayments, reportServerHealth, adminHealth, pickServer, createTicket, userTickets, replyTicket, adminTickets, adminTicketAction, requestConnection, userPortForward, releasePortForward, portForwardSyncPlan, adminPortForwards, hashAccount, transparencyReport, warrantCanary, recordLegalRequest, rejectPersonalFields, adminCreateDedicatedToken, redeemDedicatedToken, adminDedicated, registerEnvServer } from "./core.mjs";
 import { sendSmtp } from "./smtp.mjs";
+import { isLocalPeerSyncRequest } from "./security.mjs";
 let store = createStore();
 const dataFile = process.env.DATA_FILE;
 if (dataFile && existsSync(dataFile)) { try { store = deserializeStore(readFileSync(dataFile,"utf8")); console.log("loaded",dataFile); } catch(e){ console.error("DATA_FILE load failed, starting empty",e.message); } }
@@ -33,7 +34,7 @@ async function adminGate(req,res,write,superOnly=false){
   const role = adminRole(process.env, req.headers["x-admin-token"]) || await oidcRole(req);
   if(superOnly && role !== "super"){ send(res,403,{ok:false,error:"Super admin only."}); return null; }
   if(!role || !roleCan(role,write)){ if(!role) recordSecurityEvent(store,{kind:"admin-login-fail",ip:req.socket.remoteAddress,detail:req.url}); save(); send(res,401,{ok:false,error:role?"Viewer role is read-only.":"Admin disabled or bad token."}); return null; }
-  if(write && !totpValid(process.env.ADMIN_TOTP_SECRET, req.headers["x-admin-otp"])){
+  if (write && !(isLocalPeerSyncRequest(req) && adminRole(process.env, req.headers["x-admin-token"])) && !totpValid(process.env.ADMIN_TOTP_SECRET, req.headers["x-admin-otp"])){
     recordSecurityEvent(store,{kind:"admin-login-fail",ip:req.socket.remoteAddress,detail:"2fa"}); save(); send(res,401,{ok:false,error:"Admin 2FA code required/invalid (x-admin-otp)."}); return null; }
   return role;
 }
