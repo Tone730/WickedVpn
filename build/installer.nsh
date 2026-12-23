@@ -25,6 +25,13 @@
 ;     Windows SmartScreen warnings are expected. See docs/DIRECTORY_SIGNING.md.
 
 !macro customInstall
+  ; v0.7.1 cleanup: remove stale shortcuts from old copies so only one
+  ; WICKED VPN remains (John had 8 copies). Never deletes user configs.
+  DetailPrint "Cleaning old Wicked VPN shortcuts..."
+  Delete "$DESKTOP\WickedVpn.lnk"
+  Delete "$DESKTOP\WICKED VPN.lnk"
+  Delete "$SMPROGRAMS\WickedVpn.lnk"
+  RMDir /r "$SMPROGRAMS\WickedVpn"
   DetailPrint "Installing Wicked Core service..."
   IfFileExists "$INSTDIR\resources\service\Wicked.Core.exe" 0 wickedServiceMissing
   IfFileExists "$INSTDIR\resources\scripts\install-service.ps1" 0 wickedServiceMissing
