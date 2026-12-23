@@ -12,24 +12,45 @@ plan=$(curl -fsS -X POST "$BACKEND/admin/peer-sync" -H "x-admin-token: $ADMIN_TO
 PLAN="$plan" IFACE="$IFACE" WAN="$WAN" python3 - <<'PY'
 import json, os, re, subprocess
 plan = json.loads(os.environ["PLAN"]); iface = os.environ["IFACE"]; wan = os.environ["WAN"]
-def run(cmd): print("+", " ".join(cmd)); subprocess.run(cmd, check=False)
-# Add/refresh assigned peers (allowed-ips = their tunnel /32)
+def run(cmd): 
+    print("+", " ".join(cmd))
+    subprocess.run(cmd, check=True)
+
+def ensure_exists(cmd):
+    result = subprocess.run(cmd, text=True, capture_output=True)
+    if result.returncode and "File exists" not in result.stderr:
+        raise subprocess.CalledProcessError(result.returncode, cmd, result.stdout, result.stderr)
+
+# Add/refresh assigned peers (allowed-ips = their tunnel /32).
+# Fail closed on malformed data or a failed WireGuard update.
 for p in plan.get("keepPeers", []):
-    if p.get("allowedIps"):
-        run(["wg", "set", iface, "peer", p["publicKey"], "allowed-ips", p["allowedIps"]])
-# Remove denied/revoked peers
+    key = p.get("publicKey", "")
+    allowed = p.get("allowedIps") or ""
+    if not re.fullmatch(r"[A-Za-z0-9+/]{43}=", key):
+        raise SystemExit("invalid public key in keepPeers; refusing to sync")
+    if allowed and not re.fullmatch(r"(?:\\d{1,3}\\.){3}\\d{1,3}/32", allowed):
+        raise SystemExit("invalid allowed IP in keepPeers; refusing to sync")
+    if allowed:
+        run(["wg", "set", iface, "peer", key, "allowed-ips", allowed])
+
+# Remove denied/revoked peers. A missing peer is already in the desired state.
+active = set(subprocess.check_output(["wg", "show", iface, "peers"], text=True).split())
 for r in plan.get("remove", []):
-    run(["wg", "set", iface, "peer", r["publicKey"], "remove"])
+    key = r.get("publicKey", "")
+    if not re.fullmatch(r"[A-Za-z0-9+/]{43}=", key):
+        raise SystemExit("invalid public key in remove; refusing to sync")
+    if key in active:
+        run(["wg", "set", iface, "peer", key, "remove"])
 # Port forwards: rebuild our nft tables from the authoritative list.
 # (Tables are ours alone; user traffic rules live elsewhere.)
-subprocess.run(["nft", "add", "table", "inet", "wicked_nat"], check=False)
-subprocess.run(["nft", "add", "table", "inet", "wicked_filter"], check=False)
+ensure_exists(["nft", "add", "table", "inet", "wicked_nat"])
+ensure_exists(["nft", "add", "table", "inet", "wicked_filter"])
 for table, chain, hook, prio in [("wicked_nat","prerouting","prerouting","-100"),
                                  ("wicked_filter","forward","forward","0")]:
-    subprocess.run(["nft","add","chain","inet",table,chain,
-                    "{ type nat hook %s priority %s; }"%(hook,prio) if table=="wicked_nat"
-                    else "{ type filter hook forward priority 0; policy accept; }"], check=False)
-    subprocess.run(["nft","flush","chain","inet",table,chain], check=False)
+    ensure_exists(["nft","add","chain","inet",table,chain,
+                   "{ type nat hook %s priority %s; }"%(hook,prio) if table=="wicked_nat"
+                   else "{ type filter hook forward priority 0; policy accept; }"])
+    run(["nft","flush","chain","inet",table,chain])
 for f in plan.get("portForwards", []):
     # Validate structured fields before building any command.
     assert re.fullmatch(r"\d+\.\d+\.\d+\.\d+", f["tunnelIp"])
@@ -46,4 +67,4 @@ for f in plan.get("portForwards", []):
 print("sync done: peers=%d removes=%d forwards=%d" % (
     len(plan.get("keepPeers",[])), len(plan.get("remove",[])), len(plan.get("portForwards",[]))))
 PY
-wg-quick save "$IFACE" || true
+wg-quick save "$IFACE"
