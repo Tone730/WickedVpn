@@ -50,9 +50,9 @@ test("world map: real landmass paths for every continent, pins land on land", ()
   assert.ok(nyc.x < lon.x && lon.x < tok.x && lon.y < nyc.y);
   assert.match(mapArc(nyc, lon), /^M [\d.]+ [\d.]+ Q /);
   const panel = readFileSync(new URL("../../src/app/IpMapPanel.tsx", import.meta.url), "utf8");
-  assert.ok(panel.includes("LAND_PATHS") && panel.includes("projectMap"), "IP map renders landmass, not a dot");
+  assert.ok(panel.includes("LAND_DOTS") && panel.includes("projectMap"), "IP map renders landmass, not a dot");
   const loc = readFileSync(new URL("../../src/app/Enhance3Panel.tsx", import.meta.url), "utf8");
-  assert.ok(loc.includes("LAND_PATHS"), "locations map renders landmass too");
+  assert.ok(loc.includes("LAND_DOTS"), "locations map renders landmass too");
 });
 
 test("dead-button audit: every button in the app has an onClick; no disabled-without-path", () => {

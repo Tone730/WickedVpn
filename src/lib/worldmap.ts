@@ -78,3 +78,22 @@ export function mapArc(a: { x: number; y: number }, b: { x: number; y: number })
   const mx = (a.x + b.x) / 2, my = Math.min(a.y, b.y) - Math.max(2.5, Math.abs(b.x - a.x) * 0.22);
   return `M ${a.x.toFixed(2)} ${a.y.toFixed(2)} Q ${mx.toFixed(2)} ${Math.max(0.5, my).toFixed(2)} ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
 }
+
+// v0.7.6 premium dotted landmass (Mullvad-style): dot grid clipped to the
+// same continent polygons — no cartoon filled continents, no blue ocean.
+function inPoly(lon: number, lat: number, pts: [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+export const LAND_DOTS: { x: number; y: number }[] = (() => {
+  const dots: { x: number; y: number }[] = [];
+  for (let lat = 78; lat >= -58; lat -= 2.8)
+    for (let lon = -178; lon <= 178; lon += 2.8)
+      if (CONTINENTS.some(c => c.id !== "antarctica" && inPoly(lon, lat, c.points)))
+        dots.push(projectMap(lat, lon));
+  return dots;
+})();

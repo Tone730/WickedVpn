@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Gauge, MapPin, ShieldCheck } from "lucide-react";
 import type { Lang } from "../lib/enhance2";
 import { LOCATION_COORDS } from "../lib/enhance3";
-import { LAND_PATHS, projectMap, mapArc } from "../lib/worldmap";
+import { LAND_DOTS, projectMap, mapArc } from "../lib/worldmap";
 import { FREE_LOCATIONS, FREE_LOCATION_PROVIDERS, FREE_LOCATION_NOTE, NO_PIN_FREE, locationsByProvider, type FreeLocation } from "../lib/freelocations";
 import { easeZoom, motionEnabled } from "../lib/vfx";
 import { IP_LOOKUP_ENDPOINTS, IP_LOOKUP_PRIVACY_NOTE, parseIpLookup, pinFor,
@@ -104,14 +104,8 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
         const vy = Math.max(0, Math.min(50 - h, focus.y - h / 2));
         return <>
         <svg viewBox={`${vx} ${vy} ${w} ${h}`} role="img" aria-label={t7(lang, "title")}
-          style={{ width: "100%", background: "linear-gradient(180deg,#0b2a4a,#0e3a5f)", borderRadius: 12 }}>
-          {[0, 12.5, 25, 37.5, 50].map(y => <line key={y} x1="0" x2="100" y1={y} y2={y} stroke="rgba(255,255,255,.14)" strokeWidth=".15"/>)}
-          {[0, 25, 50, 75, 100].map(x => <line key={x} y1="0" y2="50" x1={x} x2={x} stroke="rgba(255,255,255,.14)" strokeWidth=".15"/>)}
-          {LAND_PATHS.map(c => <path key={c.id} d={c.d} fill="#2e7d4f" stroke="#9fd8b4" strokeWidth=".18" strokeLinejoin="round">
-            <title>{lang === "es" ? c.labelEs : c.label}</title></path>)}
-          {zoom <= 2 && LAND_PATHS.filter(c => ["north-america","south-america","africa","europe","asia","australia"].includes(c.id))
-            .map(c => <text key={c.id} x={c.labelX} y={c.labelY} fontSize="2.1" textAnchor="middle"
-              fill="rgba(255,255,255,.75)" style={{ pointerEvents: "none" }}>{lang === "es" ? c.labelEs : c.label}</text>)}
+          style={{ width: "100%", maxHeight: 290, display: "block", background: "radial-gradient(120% 140% at 50% 0%,#101826 0%,#070b12 62%)", borderRadius: 16, border: "1px solid rgba(148,197,255,.14)" }}>
+          {LAND_DOTS.map((d,i)=><circle key={i} cx={d.x} cy={d.y} r=".30" fill="rgba(159,199,255,.55)" style={{pointerEvents:"none"}}/>)}
           {locations.filter(l => LOCATION_COORDS[l.id]).map(l => { const c = LOCATION_COORDS[l.id]; const p = projectMap(c.lat, c.lon);
             return <circle key={l.id} className="map-pin" cx={p.x} cy={p.y} r=".75" fill={l.sample ? "none" : "#58a6ff"}
               stroke={l.sample ? "#d29922" : "#58a6ff"} strokeWidth=".3" style={{ cursor: "pointer" }}

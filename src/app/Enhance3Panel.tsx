@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, Gauge, Globe2, KeyRound, MapPin, Shield } from "lucide-react";
 import type { Lang } from "../lib/enhance2";
 import { generateAccountId, validAccountId } from "../lib/vpn-core";
-import { LAND_PATHS, projectMap } from "../lib/worldmap";
+import { LAND_DOTS, projectMap } from "../lib/worldmap";
 import { LOCATION_COORDS, simulatedLoad, SIMULATED_LABEL, validateBackendUrl, backendHealthUrl,
   PLANS, PAYMENT_NOTE, DEFAULT_AMNEZIA, validateAmnezia, amneziaSnippet, recommendMtu, type LinkType,
   DNS_BENCH_TARGETS, rankDnsResults, sanitizeLeakHistory, pushLeakHistory, t3 } from "../lib/enhance3";
@@ -14,14 +14,8 @@ export function LocationMap({ locations, lang, onSelect }: { locations: Loc[]; l
   return <section className="module"><div className="module-title"><div>
     <h2><MapPin size={17}/> {t3(lang, "map")}</h2><p>{t3(lang, "sampleOnly")}</p></div>
     <span className="data-tag">SAMPLE MAP</span></div>
-    <svg viewBox="0 0 100 50" role="img" aria-label={t3(lang, "map")} style={{ width: "100%", background: "linear-gradient(180deg,#0b2a4a,#0e3a5f)", borderRadius: 12 }}>
-      {[0, 12.5, 25, 37.5, 50].map(y => <line key={y} x1="0" x2="100" y1={y} y2={y} stroke="rgba(255,255,255,.14)" strokeWidth=".15"/>)}
-      {[0, 25, 50, 75, 100].map(x => <line key={x} y1="0" y2="50" x1={x} x2={x} stroke="rgba(255,255,255,.14)" strokeWidth=".15"/>)}
-      {LAND_PATHS.map(c => <path key={c.id} d={c.d} fill="#2e7d4f" stroke="#9fd8b4" strokeWidth=".18" strokeLinejoin="round">
-        <title>{lang === "es" ? c.labelEs : c.label}</title></path>)}
-      {LAND_PATHS.filter(c => ["north-america","south-america","africa","europe","asia","australia"].includes(c.id))
-        .map(c => <text key={c.id} x={c.labelX} y={c.labelY} fontSize="2.1" textAnchor="middle"
-          fill="rgba(255,255,255,.75)" style={{ pointerEvents: "none" }}>{lang === "es" ? c.labelEs : c.label}</text>)}
+    <svg viewBox="0 0 100 50" role="img" aria-label={t3(lang, "map")} style={{ width: "100%", maxHeight: 290, display: "block", background: "radial-gradient(120% 140% at 50% 0%,#101826 0%,#070b12 62%)", borderRadius: 16, border: "1px solid rgba(148,197,255,.14)" }}>
+      {LAND_DOTS.map((d,i)=><circle key={i} cx={d.x} cy={d.y} r=".30" fill="rgba(159,199,255,.55)" style={{pointerEvents:"none"}}/>)}
       {dots.map(l => { const c = LOCATION_COORDS[l.id]; const p = projectMap(c.lat, c.lon);
         const load = sim ? simulatedLoad(l.id, Date.now()) : l.load;
         return <g key={l.id} onClick={() => onSelect(l)} style={{ cursor: "pointer" }}>

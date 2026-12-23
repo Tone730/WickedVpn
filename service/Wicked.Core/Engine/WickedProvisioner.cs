@@ -47,7 +47,7 @@ public static class WickedProvisioner
                 "Backend must be HTTPS — account numbers are never sent over plain HTTP.");
 
         var (privateKey, publicKey) = await GenerateKeyPairAsync(ct);
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("WickedVPN/0.6.2");
         var deviceId = DeviceId();
         HttpResponseMessage res;
@@ -89,7 +89,9 @@ public static class WickedProvisioner
                     throw new ProvisionException("BACKEND_BAD_RESPONSE",
                         "Server config had no key placeholder — refusing.");
                 var config = template.Replace("__WICKED_PRIVATE_KEY__", privateKey);
-                WireGuardConfig.ParseAndValidate(config); // fail closed on bad template
+                try { WireGuardConfig.ParseAndValidate(config); }
+                catch (Exception vex) { throw new ProvisionException("BACKEND_BAD_CONFIG",
+                    "Server config invalid: " + vex.Message); }
                 return config;
             }
         }

@@ -653,9 +653,10 @@ public sealed class WickedPipeServer(
                         kind.Contains("wireguard") ? wireGuardEngine.Status : engine.Status,
                         ok ? null : "SIMPLE_CONNECT_FAILED", detail);
                 } catch (WireGuardHandshakeException) {
-                    response = new IpcResponse(false, "simple-connect", wireGuardEngine.Status, "HANDSHAKE_TIMEOUT");
-                } catch (Exception) {
-                    response = new IpcResponse(false, "simple-connect", engine.Status, "SIMPLE_CONNECT_FAILED");
+                    response = new IpcResponse(false, "simple-connect", wireGuardEngine.Status, "HANDSHAKE_TIMEOUT",
+                        "Server did not answer (handshake timeout). Tunnel removed — retry.");
+                } catch (Exception ex) {
+                    response = new IpcResponse(false, "simple-connect", engine.Status, "SIMPLE_CONNECT_FAILED", SafeDetail(ex));
                 }
                 break;
             case "account-status":
@@ -707,10 +708,11 @@ public sealed class WickedPipeServer(
                     response = new IpcResponse(false, "provision-connect",
                         wireGuardEngine.Status, "HANDSHAKE_TIMEOUT",
                         "Server did not answer (handshake timeout). Check internet, then retry.");
-                } catch (Exception) {
+                } catch (Exception ex) {
+                    // v0.7.6: exact reason, sanitized — never generic.
                     response = new IpcResponse(false, "provision-connect",
                         wireGuardEngine.Status, "PROVISION_FAILED",
-                        "Provisioning failed. Nothing is connected — retry.");
+                        SafeDetail(ex));
                 }
                 break;
             case "simple-disconnect":
@@ -796,5 +798,16 @@ public sealed class WickedPipeServer(
         await pipe.WriteAsync(responseHeader, cancellationToken);
         await pipe.WriteAsync(bytes, cancellationToken);
         await pipe.FlushAsync(cancellationToken);
+    }
+
+    // Exact failure reason for the UI, sanitized: strip anything that
+    // looks like a key, account number, or config line. Never generic.
+    private static string SafeDetail(Exception ex)
+    {
+        var msg = ex.Message ?? ex.GetType().Name;
+        msg = System.Text.RegularExpressions.Regex.Replace(msg, "[A-Za-z0-9+/]{40,}={0,2}", "[redacted]");
+        msg = System.Text.RegularExpressions.Regex.Replace(msg, @"\d[\d ]{11,}\d", "[redacted]");
+        if (msg.Length > 240) msg = msg[..240];
+        return string.IsNullOrWhiteSpace(msg) ? ex.GetType().Name : msg;
     }
 }

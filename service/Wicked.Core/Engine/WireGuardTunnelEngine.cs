@@ -66,8 +66,24 @@ public sealed class WireGuardTunnelEngine(
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (_installedByUs)
-                throw new InvalidOperationException("A WireGuard tunnel session already exists.");
+            // v0.7.6 self-heal: a stale WickedVPN tunnel service from an
+            // earlier attempt/import must not brick CONNECT forever
+            // (installtunnelservice fails when the name already exists).
+            // It is our fixed tunnel name — remove it, then install fresh.
+            if (_installedByUs || TunnelServiceExists() == true)
+            {
+                var staleExe = FindWireGuardExe();
+                if (staleExe is not null)
+                {
+                    try { await RunWireGuardAsync(staleExe,
+                        ["/uninstalltunnelservice", TunnelName], cancellationToken); }
+                    catch { /* may already be gone; install below proves it */ }
+                    var staleDeadline = DateTimeOffset.UtcNow + AdapterWaitTimeout;
+                    while (TunnelServiceExists() == true && DateTimeOffset.UtcNow < staleDeadline)
+                        await Task.Delay(500, cancellationToken);
+                }
+                _installedByUs = false;
+            }
 
             WireGuardConfigSummary summary;
             try
