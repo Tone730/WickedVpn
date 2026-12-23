@@ -55,6 +55,22 @@ export function FreeConnectPanel({ lang, onGoSettings }: { lang: Lang; onGoSetti
     finally { setBusy(""); }
   };
 
+  // v0.8 one-tap keyless WARP: the main process registers a device with
+  // Cloudflare (no account), builds a personal WireGuard profile and connects
+  // it through the same service path as any other tunnel. Nothing to import.
+  const warpWg = async (t: FreeTunnel) => {
+    setBusy(t.id); setMsg("");
+    try {
+      const fn = bridge()?.warpWgConnect;
+      if (!fn) throw new Error("One-tap WARP needs the current EXE — this build has no warpWgConnect bridge. Use the official WARP app meanwhile.");
+      const r: any = await fn(killOptIn());
+      if (r && r.success === false)
+        throw new Error(`WARP setup failed (${r.errorCode || "unknown"}): ${r.detail || ""} Nothing was faked.`);
+      setMsg(`Keyless WARP: ${r?.detail || r?.status?.phase || "connecting"} — watch the status above; Connected only after a real handshake, then check your IP on the map.`);
+    } catch (e: any) { setMsg(e?.message || "WARP setup failed — nothing was faked."); }
+    finally { setBusy(""); }
+  };
+
   const detect = async (t: FreeTunnel) => {
     setBusy(t.id); setMsg("");
     try {
@@ -142,6 +158,9 @@ export function FreeConnectPanel({ lang, onGoSettings }: { lang: Lang; onGoSetti
           <button className="outline" disabled={busyAll} onClick={() => void call(t.id, "warpDisconnect",
             r => `WARP disconnected: ${r?.detail || "ok"}.`)}>{t14(lang, "warpDisconnect")}</button>
         </span>;
+      case "warp-wg":
+        return <button className="outline" disabled={busyAll} onClick={() => void warpWg(t)}>
+          {busy === t.id ? "Working…" : (lang === "es" ? "Conectar (1 toque)" : "Connect (1-tap)")}</button>;
       case "detect":
         return <button className="outline" disabled={busyAll} onClick={() => void detect(t)}>
           {busy === t.id ? "Working…" : t14(lang, "detect")}</button>;

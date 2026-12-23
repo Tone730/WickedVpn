@@ -46,6 +46,7 @@ declare global {
       torStatus?: () => Promise<ServiceResponse>;
       warpConnect?: () => Promise<ServiceResponse>;
       warpDisconnect?: () => Promise<ServiceResponse>;
+      warpWgConnect?: (killSwitch?: boolean) => Promise<ServiceResponse>;
       torStartBridges?: (bridges: string) => Promise<ServiceResponse>;
       appsDetect?: () => Promise<ServiceResponse>;
       enginesStatus?: () => Promise<ServiceResponse>;

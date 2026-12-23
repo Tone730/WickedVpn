@@ -16,6 +16,7 @@ export type TunnelAction =
   | "key-import"   // paste ss:// / vless:// / vmess:// / trojan:// / hysteria2:// -> validate + start bundled proxy engine (tuic validate-only)
   | "tor"          // start/stop bundled Tor now
   | "warp"         // official WARP client detect/connect/disconnect
+  | "warp-wg"      // one-tap keyless WARP: generate a personal WG profile + connect (no account)
   | "detect"       // detect official app in fixed paths + official download link
   | "home"         // home-server wizard in Settings
   | "guide";       // official page + steps in-app (self-host / official app)
@@ -326,12 +327,12 @@ export const FREE_TUNNELS: FreeTunnel[] = [
     limits: "Your server/control plane to operate.",
     steps: "Self-host Netmaker, add nodes, use your own egress gateway." }),
   // v0.8: keyless secondary paths — zero account, zero card, own use only.
-  T({ id: "warp-wg", name: "Cloudflare WARP — keyless WireGuard (own use)", action: "guide", rank: 53, group: "provider",
+  T({ id: "warp-wg", name: "Cloudflare WARP — one-tap keyless (no account)", action: "warp-wg", rank: 53, group: "provider",
     url: "https://developers.cloudflare.com/warp-client/get-started/",
-    free: "No account, no card, unlimited data. A personal WARP WireGuard profile — the device registers itself, so there is nothing to sign up for.",
+    free: "One tap, no account, no card, unlimited data. Wicked generates a personal WARP WireGuard profile and connects it with the bundled engine.",
     limits: "Nearest Cloudflare edge only — no country choice, no port forwarding. Cloudflare states WARP is not an identity-hiding VPN, and their terms forbid using WARP to provide a VPN/proxy service, so it can never be a Wicked location or be sold.",
     warning: "Personal own-use only — never a Wicked location, never resold. Cloudflare's terms prohibit providing a VPN/proxy service on WARP.",
-    steps: "Install Cloudflare's WARP (warp-cli, keyless) or generate a personal WARP WireGuard profile, then import that .conf under 'Any WireGuard'. Cloudflare registers the device for you — nothing to type." }),
+    steps: "Tap Connect — Wicked registers a device with Cloudflare (keyless), builds a personal WireGuard profile and connects it. Connected only counts after a real handshake and your IP moves on the map." }),
   T({ id: "freeopenvpn", name: "FreeOpenVPN.org public servers (no account)", action: "guide", rank: 54, group: "experimental",
     url: "https://www.freeopenvpn.org/",
     free: "Public free OpenVPN servers in several countries, no sign-up.",
