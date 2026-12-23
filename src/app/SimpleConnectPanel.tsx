@@ -9,13 +9,13 @@ import { WICKED_BACKEND, validNewAccount, recoveryAction } from "../lib/round2";
 // automatic. No config/home/Tor choices here; extra connections are
 // extra features buried in Advanced. Account entered once, vaulted in
 // the service, remembered forever after.
-export function SimpleConnectPanel({ lang, onConnected, killOptIn }: {
-  lang: Lang; onConnected: (kind: string) => void; killOptIn?: boolean;
+export function SimpleConnectPanel({ lang, onConnected, killOptIn, initialError }: {
+  lang: Lang; onConnected: (kind: string) => void; killOptIn?: boolean; initialError?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState("");
-  const [msg, setMsg] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [msg, setMsg] = useState(initialError || ""); // v0.7.9: exact error from the CONNECT attempt, shown in the sheet
+  const [failed, setFailed] = useState(Boolean(initialError));
   const [accountSaved, setAccountSaved] = useState(false);
   const d = () => window.wickedDesktop as any;
   useEffect(() => { void (async () => {
