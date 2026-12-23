@@ -83,8 +83,8 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.6.1",
-    accounts: store.accounts.size, directorySample: true,
+  return { ok: true, service: "wicked-vpn-backend", version: "0.6.2",
+    accounts: store.accounts.size, directorySample: !(store.servers??[]).some(x=>x.enabled&&x.host&&x.wgPublicKey),
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
 
@@ -384,6 +384,26 @@ export function directoryOf(store, now = Date.now()){
     .sort((a,b)=>(a.loadPct??50)-(b.loadPct??50));
   return real.length?{ok:true,sample:false,locations:real}:{ok:true,sample:true,locations:SAMPLE_DIRECTORY,note:"Sample directory — no real servers yet."};
 }
+// v0.6.2: a Wicked server registers ITSELF from its own env (written by
+// one-click/update from `wg show wg0`), so CONNECT can auto-provision with
+// zero admin-panel typing. Idempotent upsert; invalid env = no server, honest.
+export function registerEnvServer(store, env = {}){
+  const host=String(env.WICKED_SERVER_HOST||"").trim();
+  const wgPublicKey=String(env.WICKED_SERVER_WG_PUBLIC_KEY||"").trim();
+  if(!/^[A-Za-z0-9.-]{1,120}$/.test(host) || !/^[A-Za-z0-9+/]{43}=$/.test(wgPublicKey))
+    return {ok:false,error:"WICKED_SERVER_HOST / WICKED_SERVER_WG_PUBLIC_KEY not set or invalid — server not registered."};
+  store.servers ??= [];
+  const id=String(env.WICKED_SERVER_ID||"wicked-1").toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,40)||"wicked-1";
+  const srv={id,city:String(env.WICKED_SERVER_CITY||"Wicked server").slice(0,60),
+    country:String(env.WICKED_SERVER_COUNTRY||"United States").slice(0,60),kind:"own",
+    host,port:Math.min(65535,Math.max(1,Number(env.WICKED_SERVER_PORT)||51820)),wgPublicKey,
+    dns:["1.1.1.1","9.9.9.9"],tunnelSubnet:"10.8.0.0/24",mtu:1420,wanIface:"eth0",
+    categories:[],p2pAllowed:false,ownerOperated:true,streamingFor:[],enabled:true,sample:false,
+    health:{at:Date.now(),up:true,loadPct:0,latencyMs:null,peers:(store.peers??[]).filter(x=>x.serverId===id).length}};
+  const i=store.servers.findIndex(x=>x.id===id);
+  if(i>=0) store.servers[i]={...store.servers[i],...srv}; else store.servers.push(srv);
+  return {ok:true,server:{id:srv.id,host:srv.host,port:srv.port,city:srv.city,country:srv.country}};
+}
 // Bandwidth usage (reported by servers/clients; honest: only what is reported)
 export function recordUsage(store, ref, bytesIn, bytesOut, serverId){
   const [hash,acct]=findAcct(store,ref); if(!acct) return {ok:false,error:"User not found."};
@@ -464,14 +484,17 @@ export function queueNotification(store, kind, detail){
 const b64u = b => Buffer.from(b).toString("base64url");
 export function accessKeys(store, env = {}){
   if (store._accessKeys) return store._accessKeys;
-  let privateKey, publicKey;
+  let privateKey, publicKey, fromEnv = false;
   if (env.ACCESS_PRIVATE_KEY_B64) {
-    privateKey = createPrivateKey({ key: Buffer.from(env.ACCESS_PRIVATE_KEY_B64, "base64"), format: "der", type: "pkcs8" });
-    publicKey = createPublicKey(privateKey);
-  } else { ({ privateKey, publicKey } = generateKeyPairSync("ed25519")); }
+    try {
+      privateKey = createPrivateKey({ key: Buffer.from(env.ACCESS_PRIVATE_KEY_B64, "base64"), format: "der", type: "pkcs8" });
+      publicKey = createPublicKey(privateKey); fromEnv = true;
+    } catch { /* invalid stored key (old one-click wrote raw bytes): ephemeral, never crash provisioning */ }
+  }
+  if (!privateKey) { ({ privateKey, publicKey } = generateKeyPairSync("ed25519")); }
   store._accessKeys = { privateKey, publicKey,
     publicKeyB64: publicKey.export({ format: "der", type: "spki" }).toString("base64"),
-    ephemeral: !env.ACCESS_PRIVATE_KEY_B64 };
+    ephemeral: !fromEnv };
   return store._accessKeys;
 }
 export function accessPublicKey(store, env = {}){
@@ -1236,7 +1259,7 @@ export function requestConnection(store, number, deviceId, opts = {}){
     config, audit, plan, accessToken: token.ok ? token.token : null,
     serverPeerCommand: `wg set wg0 peer ${clientPublicKey} allowed-ips ${peer.tunnelIp}/32`,
     portForward: pf,
-    note:"Replace __WICKED_PRIVATE_KEY__ locally in the app, then connect. Server adds your peer on its next sync (~1 min) or instantly if it polls on demand." };
+    note:"Private key never leaves the PC: the service fills __WICKED_PRIVATE_KEY__ locally. Server applies your peer on its 10-second sync." };
 }
 export function userPortForward(store, number, opts = {}){
   const { serverId, protocol, internalPort, now = Date.now() } = opts;
@@ -1272,7 +1295,7 @@ export const DATA_INVENTORY = [
 ];
 export function transparencyReport(store, now = Date.now()){
   pruneStore(store, now);
-  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.6.1",
+  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.6.2",
     claim:"No activity logs: no traffic, destinations, DNS queries, source IPs, or connection timestamps are collected. This is a design statement, not yet an independent audit.",
     audited:false, ramOnlyServers:"required for production servers (server/ram-only/check.sh); no production server exists yet",
     accounts:store.accounts.size, legalRequestsReceived:store.legalRequests?.length ?? 0,

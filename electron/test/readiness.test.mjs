@@ -52,5 +52,5 @@ test("env checklist + deploy pack present, no real secrets", () => {
   const one = readFileSync(new URL("../../server/deploy/one-click.sh", import.meta.url), "utf8");
   assert.ok(one.includes("systemctl enable --now wicked-backend") && one.includes("umask 077"));
   const app = readFileSync(new URL("../../src/app/App.tsx", import.meta.url), "utf8");
-  assert.ok(app.includes("<SetupPanel") && app.includes("0.6.1"));
+  assert.ok(app.includes("<SetupPanel") && app.includes("0.6.2"));
 });

@@ -1,4 +1,4 @@
-# Simple Connect (v0.6.1, plain language)
+# Simple Connect (v0.6.2, plain language)
 
 John: "you should of routed all of this through the automatic connect
 button so it can be easy for people to use."
@@ -8,15 +8,24 @@ button so it can be easy for people to use."
 - **Big CONNECT button is the only path needed.**
 - Saved tunnel exists → CONNECT connects automatically, then the IP
   health check shows whether the IP actually moved.
-- Nothing saved → CONNECT opens a simple **3-choice sheet**:
-  1. **Set up my home server** — WireGuard (recommended) or VpnHood.
+- Nothing saved → CONNECT opens a simple sheet:
+  1. **Wicked server — automatic (recommended)** — no config file.
+     Enter the 16-digit account number once; the service generates the
+     keypair locally (private key never leaves the PC), sends only the
+     public key to John's backend over HTTPS, the server registers +
+     applies the peer (10s sync), the service vaults the config and
+     connects. Account number is DPAPI-vaulted in-service; after that
+     CONNECT is one tap. Server side: `server/deploy/update-server.sh`
+     (self-registration, Caddy HTTPS via sslip.io, 10s peer-sync timer,
+     owner account created once + granted pro).
+  2. **Set up my home server** — WireGuard (recommended) or VpnHood.
      Consent checkbox → normal Windows UAC admin prompt (never silent
      elevation) → bundled setup script runs → Wicked auto-imports the
      peer/key in-service and auto-connects → IP check → plain router
      port-forward note. Free, no card.
-  2. **Import a config file** — WireGuard/OpenVPN/AmneziaWG/proxy link
+  3. **Import a config file** — WireGuard/OpenVPN/AmneziaWG/proxy link
      file; connects immediately and is saved for next time.
-  3. **Start Tor / WARP free** — no account; Tor browser-only, WARP
+  4. **Start Tor / WARP free** — no account; Tor browser-only, WARP
      needs the official Cloudflare app. Neither is full-device.
 - **Simple mode is ON by default** for new users: only Overview +
   Settings in the nav, advanced panels/catalogs hidden until the user
@@ -44,3 +53,10 @@ provisioning. No secrets in browser storage, never logged/echoed.
 
 ## v0.6.1 audit fixes
 Consent prompt for VpnHood auto-connect, success only on ready/connected (polled), simple disconnect stops Tor/proxy/WARP/OpenVPN/Amnezia, UAC path quoting + tree-kill on timeout, 64K IPC frame so large OpenVPN configs save (failure shown), IP check timeout+retry, stale saved-kind cleared, corrupt vault = no tunnel, proxy kind allowlist.
+
+## v0.6.2 crash + error surfacing
+
+Import/connect failures show a red error banner at the TOP of the sheet
+with the service's plain-word detail and Try again — never below the
+fold, never silent. Electron main logs uncaught exceptions/rejections
+and renderer crashes to `crash.log` and reloads instead of closing.

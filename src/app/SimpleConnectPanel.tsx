@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ts, plainError } from "../lib/simpleconnect";
 import { validateImport } from "../lib/freetunnels";
 import { tunnelHealth } from "../lib/health";
@@ -17,6 +17,12 @@ export function SimpleConnectPanel({ lang, onConnected }: {
   const [failed, setFailed] = useState<(() => void) | null>(null);
   const [homeKind, setHomeKind] = useState<"wireguard" | "vpnhood">("wireguard");
   const [consent, setConsent] = useState(false);
+  const [account, setAccount] = useState("");
+  const [accountSaved, setAccountSaved] = useState(false);
+  useEffect(() => { void (async () => {
+    try { const r = await d()?.accountStatus?.();
+      if (r?.detail === "saved") setAccountSaved(true); } catch { /* manual entry still works */ }
+  })(); }, []);
   const fileRef = useRef<HTMLInputElement>(null);
   const d = () => window.wickedDesktop as any;
 
@@ -56,7 +62,8 @@ export function SimpleConnectPanel({ lang, onConnected }: {
     } finally { setBusy(""); setStep(""); }
   };
   const must = (r: any) => {
-    if (r && r.success === false) throw Object.assign(new Error(r.errorCode || "failed"), { code: r.errorCode });
+    if (r && r.success === false) throw Object.assign(new Error(r.errorCode || "failed"),
+      { code: r.errorCode, plain: r.detail ? `${plainError(r.errorCode, lang)} (${r.detail})` : undefined });
     return r;
   };
   const save = async (kind: string, config: string) => {
@@ -68,6 +75,17 @@ export function SimpleConnectPanel({ lang, onConnected }: {
   const needBridge = () => {
     if (!d()?.simpleSave) throw Object.assign(new Error("bridge"), { code: "SERVICE_UNAVAILABLE" });
   };
+
+  const wicked = () => run("wicked", async () => {
+    if (!d()?.provisionConnect) throw Object.assign(new Error("bridge"), { code: "SERVICE_UNAVAILABLE" });
+    const before = await lookupIp();
+    setStep(ts(lang, "stepConnect"));
+    const acct = account.replace(/\D/g, "");
+    must(await d().provisionConnect(acct, ""));
+    setAccount(""); setAccountSaved(true); // number now vaulted in service only
+    onConnected("wireguard");
+    await checkIp(before);
+  });
 
   const home = () => run("home", async () => {
     if (!consent) throw Object.assign(new Error("consent"), { code: "CONSENT_REQUIRED" });
@@ -121,6 +139,22 @@ export function SimpleConnectPanel({ lang, onConnected }: {
     <b style={{ fontSize: 17 }}>{ts(lang, "title")}</b>
     <small>{ts(lang, "note")}</small>
     {step && <small role="status">⏳ {step}</small>}
+    {msg && <div role="alert" style={{ border: "1px solid #e5484d", borderRadius: 8,
+      padding: "10px 12px", fontSize: 15 }}>{msg}
+      {failed && <button className="outline" style={{ marginLeft: 10 }} disabled={busy !== ""}
+        onClick={failed}>{ts(lang, "retry")}</button>}</div>}
+    <div className="free-option"><span>
+      <b>{ts(lang, "wicked")}</b><small>{ts(lang, "wickedBody")}</small>
+      {accountSaved
+        ? <small>{ts(lang, "accountSaved")}</small>
+        : <input value={account} onChange={e => setAccount(e.target.value)}
+            placeholder={ts(lang, "accountPh")} inputMode="numeric" autoComplete="off"
+            aria-label="Wicked account number" style={{ display: "block", marginTop: 8,
+              padding: "10px 12px", fontSize: 16, width: "100%" }} />}
+    </span><span>
+      <button className="outline" style={btn} disabled={busy !== ""} onClick={() => void wicked()}>
+        {busy === "wicked" ? ts(lang, "working") : ts(lang, "wickedBtn")}</button>
+    </span></div>
     <div className="free-option"><span>
       <b>{ts(lang, "home")}</b><small>{ts(lang, "homeBody")}</small>
       <label><input type="radio" name="homeKind" checked={homeKind === "wireguard"}
@@ -149,7 +183,5 @@ export function SimpleConnectPanel({ lang, onConnected }: {
     </span></div>
     <input ref={fileRef} type="file" accept=".conf,.ovpn,text/plain" hidden aria-label="Tunnel config file"
       onChange={e => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />
-    {msg && <small role="status">{msg}</small>}
-    {failed && <button className="outline" style={btn} disabled={busy !== ""} onClick={failed}>{ts(lang, "retry")}</button>}
   </div>;
 }

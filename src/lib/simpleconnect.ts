@@ -14,23 +14,28 @@ export function simpleConnectAction(input: {
   if (input.connected) return "disconnect";
   return input.hasSavedTunnel ? "auto-connect" : "choose";
 }
-export const SIMPLE_CHOICES = ["home", "import", "free"] as const;
+export const SIMPLE_CHOICES = ["wicked", "home", "import", "free"] as const;
 export type SimpleChoice = typeof SIMPLE_CHOICES[number];
 
 const STR = {
   en: {
     title: "Connect — pick one",
+    wicked: "1. Wicked server — automatic (recommended)",
+    wickedBody: "No config file. Enter your 16-digit Wicked account number once; Wicked creates your tunnel on our server and connects. After that, CONNECT is one tap.",
+    wickedBtn: "Connect automatically",
+    accountPh: "1234 5678 9012 3456",
+    accountSaved: "Account saved on this PC — just tap Connect automatically.",
     note: "No setup yet. Pick one and Wicked does the rest. Next time, CONNECT just connects.",
-    home: "1. Set up my home server",
+    home: "2. Set up my home server",
     homeBody: "Free, no card. Your PC becomes the server. Windows will ask for admin permission (that's normal). Then Wicked connects by itself. One router step after: forward the port so phones/other places can use it.",
     homeWg: "WireGuard home server (recommended)",
     homeVh: "VpnHood home server (original engine)",
     consent: "I understand Windows will show an admin prompt, and there is no proven kill switch yet.",
     homeBtn: "Set up + connect",
-    import: "2. Import a config file",
+    import: "3. Import a config file",
     importBody: "Pick a WireGuard/OpenVPN config file you already have (for example a free Proton download). Wicked connects and remembers it safely for next time.",
     importBtn: "Pick config file + connect",
-    free: "3. Start Tor / WARP free",
+    free: "4. Start Tor / WARP free",
     freeBody: "No account, no server. Tor is slow and browser-only (SOCKS5h 127.0.0.1:9050). WARP needs the official Cloudflare app installed. Neither is a full-device VPN.",
     torBtn: "Start Tor",
     warpBtn: "Connect WARP",
@@ -56,17 +61,22 @@ const STR = {
   },
   es: {
     title: "Conectar — elige uno",
+    wicked: "1. Servidor Wicked — automático (recomendado)",
+    wickedBody: "Sin archivo. Escribe tu número de cuenta Wicked de 16 dígitos una vez; Wicked crea tu túnel en nuestro servidor y conecta. Después, CONECTAR es un toque.",
+    wickedBtn: "Conectar automáticamente",
+    accountPh: "1234 5678 9012 3456",
+    accountSaved: "Cuenta guardada en esta PC — solo toca Conectar automáticamente.",
     note: "Aún no hay configuración. Elige uno y Wicked hace el resto. La próxima vez, CONECTAR conecta solo.",
-    home: "1. Crear mi servidor casero",
+    home: "2. Crear mi servidor casero",
     homeBody: "Gratis, sin tarjeta. Tu PC se vuelve el servidor. Windows pedirá permiso de administrador (normal). Luego Wicked conecta solo. Después, un paso en el router: reenviar el puerto.",
     homeWg: "Servidor casero WireGuard (recomendado)",
     homeVh: "Servidor casero VpnHood (motor original)",
     consent: "Entiendo que Windows mostrará un aviso de administrador y que aún no hay kill switch probado.",
     homeBtn: "Crear + conectar",
-    import: "2. Importar un archivo de configuración",
+    import: "3. Importar un archivo de configuración",
     importBody: "Elige un archivo WireGuard/OpenVPN que ya tengas (por ejemplo, Proton gratis). Wicked conecta y lo guarda seguro para la próxima vez.",
     importBtn: "Elegir archivo + conectar",
-    free: "3. Iniciar Tor / WARP gratis",
+    free: "4. Iniciar Tor / WARP gratis",
     freeBody: "Sin cuenta, sin servidor. Tor es lento y solo para navegador (SOCKS5h 127.0.0.1:9050). WARP necesita la app oficial de Cloudflare. Ninguno es VPN de todo el dispositivo.",
     torBtn: "Iniciar Tor",
     warpBtn: "Conectar WARP",
@@ -101,6 +111,7 @@ export function plainError(code: string | undefined, lang: string): string {
   if (c.includes("ADMIN") || c.includes("CANCEL") || c.includes("CONSENT")) return ts(lang, "errAdmin");
   if (c.includes("HANDSHAKE") || c.includes("TIMEOUT")) return ts(lang, "errHandshake");
   if (c.includes("CONFIG") || c.includes("INVALID")) return ts(lang, "errConfig");
-  if (c.includes("SERVICE") || c.includes("UNAVAILABLE") || c.includes("NOT_BUNDLED")) return ts(lang, "errNoService");
+  if (c.includes("SERVICE") || c.includes("UNAVAILABLE") || c.includes("NOT_BUNDLED") || c.includes("ENGINE_NOT_READY")) return ts(lang, "errNoService");
+  if (c.includes("ACCOUNT") || c.includes("PLAN") || c.includes("BACKEND") || c.includes("RATE_LIMITED") || c.includes("PROVISION")) return ts(lang, "errGeneric");
   return ts(lang, "errGeneric");
 }

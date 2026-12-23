@@ -1,5 +1,18 @@
 const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, nativeImage } = require("electron");
 const net = require("node:net");
+const fs = require("node:fs");
+// v0.6.2: NEVER silent-close. An import/connect exception must surface as a
+// visible error, not kill the app (John: "app closed itself after import").
+function crashLog(kind, err) {
+  try {
+    const dir = app.getPath("userData");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(path.join(dir, "crash.log"),
+      `${new Date().toISOString()} ${kind}: ${String(err && err.stack || err).slice(0, 2000)}\n`);
+  } catch {}
+}
+process.on("uncaughtException", err => { crashLog("uncaughtException", err); });
+process.on("unhandledRejection", err => { crashLog("unhandledRejection", err); });
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { MAX_FRAME, encodeFrame, decodeFrame } = require("./service-protocol.cjs");
@@ -96,7 +109,13 @@ ipcMain.handle("wicked:connect-wireguard", async (event, config, enableKillSwitc
   assertTrustedFrame(event);
   if (typeof config !== "string" || config.length === 0 || config.length > 8192)
     return { success: false, command: "connect-wireguard", errorCode: "INVALID_REQUEST" };
-  return requestService({ command: "connect-wireguard", profileId: "own-tunnel", wireGuardConfig: config, enableKillSwitch: enableKillSwitch === true }, 60000);
+  try {
+    return await requestService({ command: "connect-wireguard", profileId: "own-tunnel", wireGuardConfig: config, enableKillSwitch: enableKillSwitch === true }, 60000);
+  } catch (e) {
+    return { success: false, command: "connect-wireguard",
+      errorCode: String(e && e.message || "SERVICE_UNAVAILABLE"),
+      detail: "Wicked service did not answer — nothing is connected. Reopen the app and retry." };
+  }
 });
 ipcMain.handle("wicked:home-start", async (event, serverConf) => {
   assertTrustedFrame(event);
@@ -266,6 +285,29 @@ ipcMain.handle("wicked:simple-save", async (event, kind, config) => {
   return requestService({ command: "simple-save",
     layerConfig: JSON.stringify({ kind, config }) }, 15000);
 });
+ipcMain.handle("wicked:provision-connect", async (event, accountNumber, backendUrl) => {
+  assertTrustedFrame(event);
+  const acct = typeof accountNumber === "string" ? accountNumber.replace(/\D/g, "") : "";
+  if (acct && acct.length !== 16)
+    return { success: false, command: "provision-connect", errorCode: "ACCOUNT_INVALID",
+      detail: "Account number must be 16 digits." };
+  const url = typeof backendUrl === "string" && backendUrl.length <= 200 ? backendUrl : "";
+  if (url && !url.startsWith("https://"))
+    return { success: false, command: "provision-connect", errorCode: "BACKEND_NOT_HTTPS",
+      detail: "Backend must be HTTPS." };
+  try {
+    return await requestService({ command: "provision-connect",
+      layerConfig: JSON.stringify({ accountNumber: acct, backendUrl: url }) }, 115000);
+  } catch (e) {
+    return { success: false, command: "provision-connect",
+      errorCode: String(e && e.message || "SERVICE_UNAVAILABLE"),
+      detail: "Wicked service did not answer — nothing is connected. Reopen the app and retry." };
+  }
+});
+ipcMain.handle("wicked:account-status", async event => {
+  assertTrustedFrame(event);
+  return requestService({ command: "account-status" }, 10000);
+});
 ipcMain.handle("wicked:simple-connect", async (event, consent) => {
   assertTrustedFrame(event);
   return requestService({ command: "simple-connect",
@@ -399,6 +441,11 @@ function createWindow() {
   });
 
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("render-process-gone", (_e, details) => {
+    crashLog("render-process-gone", details && details.reason);
+    if (!win.isDestroyed()) win.reload(); // visible recovery, never silent close
+  });
+  win.on("unresponsive", () => crashLog("unresponsive", "window unresponsive"));
   win.webContents.on("will-navigate", (event, url) => {
     const trusted = isDev
       ? url === DEV_ORIGIN || url.startsWith(DEV_ORIGIN + "/")
@@ -428,4 +475,5 @@ if (!gotSingleInstanceLock) {
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
 }
+app.on("child-process-gone", (_e, details) => crashLog("child-process-gone", details && details.reason));
 app.on("window-all-closed", () => { if (process.platform !== "darwin" && !tray) app.quit(); });
