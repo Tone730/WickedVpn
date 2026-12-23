@@ -165,5 +165,11 @@ const server = createServer(async (req, res) => {
   return send(res,404,{ok:false,error:"Not found."});
 });
 const reg = registerEnvServer(store, process.env);
-setInterval(() => { registerEnvServer(store, process.env); }, 60000).unref(); // own-server health stays fresh console.log(reg.ok ? `registered own server ${reg.server.id} ${reg.server.host}:${reg.server.port}` : reg.error); save();
+if (reg.ok) console.log(`registered own server ${reg.server.id} ${reg.server.host}:${reg.server.port}`);
+else if (process.env.WICKED_SERVER_HOST || process.env.WICKED_SERVER_WG_PUBLIC_KEY) console.error(reg.error);
+save(); // Persist self-registration immediately, including across a first restart.
+setInterval(() => {
+  const refreshed = registerEnvServer(store, process.env);
+  if (refreshed.ok) save(); // Keep server health timestamps durable.
+}, 60000).unref();
 server.listen(port,()=>console.log(`wicked-vpn-backend listening on ${port}`));
