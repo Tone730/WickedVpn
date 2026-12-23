@@ -83,7 +83,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.7.7",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.7.8",
     accounts: store.accounts.size, directorySample: !(store.servers??[]).some(x=>x.enabled&&x.host&&x.wgPublicKey),
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -411,7 +411,7 @@ export function registerEnvServer(store, env = {}){
   const srv={id,city:String(env.WICKED_SERVER_CITY||"Wicked server").slice(0,60),
     country:String(env.WICKED_SERVER_COUNTRY||"United States").slice(0,60),kind:"own",
     host,port:Math.min(65535,Math.max(1,Number(env.WICKED_SERVER_PORT)||51820)),wgPublicKey,
-    dns:["1.1.1.1","9.9.9.9"],tunnelSubnet:"10.8.0.0/24",mtu:1420,wanIface:"eth0",
+    dns:["1.1.1.1","9.9.9.9"],tunnelSubnet:"10.8.0.0/24",mtu:1420,wanIface:/^[A-Za-z0-9_.-]{1,16}$/.test(String(env.WICKED_SERVER_WAN_IFACE||""))?env.WICKED_SERVER_WAN_IFACE:"eth0",
     categories:[],p2pAllowed:false,ownerOperated:true,streamingFor:[],enabled:true,sample:false,
     health:{at:Date.now(),up:true,loadPct:0,latencyMs:null,peers:(store.peers??[]).filter(x=>x.serverId===id).length}};
   const i=store.servers.findIndex(x=>x.id===id);
@@ -1313,7 +1313,7 @@ export const DATA_INVENTORY = [
 ];
 export function transparencyReport(store, now = Date.now()){
   pruneStore(store, now);
-  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.7.7",
+  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.7.8",
     claim:"No activity logs: no traffic, destinations, DNS queries, source IPs, or connection timestamps are collected. This is a design statement, not yet an independent audit.",
     audited:false, ramOnlyServers:"required for production servers (server/ram-only/check.sh); no production server exists yet",
     accounts:store.accounts.size, legalRequestsReceived:store.legalRequests?.length ?? 0,

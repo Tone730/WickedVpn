@@ -24,6 +24,20 @@
 ;   - This installer is unsigned until a code-signing certificate exists;
 ;     Windows SmartScreen warnings are expected. See docs/DIRECTORY_SIGNING.md.
 
+!macro customInit
+  ; v0.7.8 upgrade fix: stop the running Wicked Core service and any live
+  ; WickedVPN tunnel service BEFORE files are copied. A running service
+  ; locks Wicked.Core.exe / wireguard.exe in the install folder, so an
+  ; install-over-the-old-copy could fail or silently keep the old binary.
+  ; Errors ignored: fresh installs have neither service yet.
+  ; ($$ = literal $ in NSIS; the tunnel service name contains one.)
+  nsExec::ExecToLog 'sc.exe stop "WireGuardTunnel$$WickedVPN"'
+  Pop $0
+  nsExec::ExecToLog 'sc.exe stop WickedCore'
+  Pop $0
+  Sleep 1500
+!macroend
+
 !macro customInstall
   ; v0.7.1 cleanup: remove stale shortcuts from old copies so only one
   ; WICKED VPN remains (John had 8 copies). Never deletes user configs.

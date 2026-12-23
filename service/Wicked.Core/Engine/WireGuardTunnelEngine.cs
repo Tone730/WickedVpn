@@ -485,8 +485,13 @@ public sealed class WireGuardTunnelEngine(
         return FindBundledOrSystem("wireguard.exe");
     }
 
-    private static bool WintunBesideWireGuard(string wireGuardExe) =>
-        File.Exists(Path.Combine(Path.GetDirectoryName(wireGuardExe)!, "wintun.dll"));
+    private static bool WintunBesideWireGuard(string wireGuardExe)
+    {
+        var path = Path.Combine(Path.GetDirectoryName(wireGuardExe)!, "wintun.dll");
+        // A zero-byte leftover from an interrupted copy must not count as
+        // present — the adapter would fail exactly like the missing file.
+        return File.Exists(path) && new FileInfo(path).Length > 0;
+    }
 
     // v0.7.7 root-cause fix: CI bundles wintun.dll beside Wicked.Core.exe
     // but wireguard.exe in a wireguard/ subfolder. The tunnel service runs
@@ -506,8 +511,8 @@ public sealed class WireGuardTunnelEngine(
             Path.Combine(AppContext.BaseDirectory, "..", "wintun", "wintun.dll"),
         })
         {
-            if (!File.Exists(candidate)) continue;
-            File.Copy(candidate, target, overwrite: false);
+            if (!File.Exists(candidate) || new FileInfo(candidate).Length == 0) continue;
+            File.Copy(candidate, target, overwrite: true);
             return;
         }
         throw new InvalidOperationException(

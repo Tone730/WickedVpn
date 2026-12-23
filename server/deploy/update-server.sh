@@ -44,6 +44,21 @@ set_env WICKED_SERVER_PORT "$(wg show wg0 listen-port)"
 set_env WICKED_SERVER_WG_PUBLIC_KEY "$WG_PUB"
 set_env WICKED_SERVER_CITY "Wicked server"
 set_env WICKED_SERVER_COUNTRY "United States"
+# v0.7.8: real egress interface (IONOS is ens6, not eth0). Directory and
+# port-forward rules must name the true WAN; main NAT was rendered by
+# install.sh with the detected interface — re-render + reload it here if
+# it ever disagrees, without restarting WireGuard or dropping peers.
+WAN_IFACE="$(ip -4 route show default | awk 'NR==1 {print $5}')"
+if [ -n "$WAN_IFACE" ]; then
+  set_env WICKED_SERVER_WAN_IFACE "$WAN_IFACE"
+  if [ -f /etc/nftables-wicked.conf ] && ! grep -q "oifname \"$WAN_IFACE\"" /etc/nftables-wicked.conf; then
+    sed -e "s/__IFACE__/$WAN_IFACE/g" -e "s/__PORT__/$(wg show wg0 listen-port)/g" \
+      "$REPO_DIR/server/wireguard/nftables-wicked.conf" > /etc/nftables-wicked.conf
+    nft delete table ip wicked_nat 2>/dev/null || true
+    nft -f /etc/nftables-wicked.conf
+    echo "NAT re-rendered for WAN interface $WAN_IFACE."
+  fi
+fi
 # Backend service + 10s peer-sync timer (replaces 1-min cron).
 cp "$REPO_DIR/server/deploy/wicked-backend.service" /etc/systemd/system/
 cat > /usr/local/bin/wicked-sync <<'SYNC'
