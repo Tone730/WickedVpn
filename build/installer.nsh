@@ -31,8 +31,13 @@
   Delete "$DESKTOP\WickedVpn.lnk"
   Delete "$DESKTOP\WICKED VPN.lnk"
   Delete "$DESKTOP\Wicked VPN.lnk"
-  Delete "$PUBLIC\Desktop\WickedVpn.lnk"
-  Delete "$PUBLIC\Desktop\WICKED VPN.lnk"
+  ; $PUBLIC is not an NSIS variable (makensis rejects it); read the
+  ; PUBLIC environment variable (C:\Users\Public) instead.
+  ReadEnvStr $1 PUBLIC
+  StrCmp $1 "" wickedNoPublicDesktop
+  Delete "$1\Desktop\WickedVpn.lnk"
+  Delete "$1\Desktop\WICKED VPN.lnk"
+  wickedNoPublicDesktop:
   Delete "$SMPROGRAMS\WickedVpn.lnk"
   RMDir /r "$SMPROGRAMS\WickedVpn"
   DetailPrint "Installing Wicked Core service..."

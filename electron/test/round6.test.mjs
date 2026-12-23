@@ -21,7 +21,9 @@ test("v0.7.5 launch checklist honest blockers",()=>{
 });
 test("v0.7.5 installer cleanup + version",()=>{
  const i=read("build/installer.nsh");
- assert.match(i,/PUBLIC.*Desktop.*WickedVpn\.lnk/); assert.match(i,/Never deletes user configs/);
+ assert.match(i,/ReadEnvStr \$1 PUBLIC/); assert.match(i,/\$1\\Desktop\\WickedVpn\.lnk/);
+ assert.doesNotMatch(i,/\$PUBLIC\\/); // not an NSIS variable; makensis rejects it
+ assert.match(i,/Never deletes user configs/);
  assert.equal(JSON.parse(read("package.json")).version,"0.7.5");
  assert.match(read("server/backend/core.mjs"),/version: "0\.7\.5"/);
  assert.match(read("src/app/App.tsx"),/v0\.7\.5/);
