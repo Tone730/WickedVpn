@@ -30,7 +30,7 @@ export function importSettings(data:any){
  const clean:any={};
  for(const [k,v] of Object.entries(data.settings)){ if(!SECRET.test(k)) clean[k]=v; }
  return {ok:true,settings:clean,note:"Review settings after import; automation toggles stay as exported (OFF unless you turned them on)."};}
-export const RELEASE_LEDGER=[{v:"0.7.3",what:"Round4: real locations picker, favorites/recents, auto-connect toggle OFF, notifications, DNS/IPv6 leak check, split polish, admin sales"},
+export const RELEASE_LEDGER=[{v:"0.7.4",what:"Round5: interactive glass VFX, map arc/pulse + smooth zoom, connect sequence, Wicked/Ocean/Violet themes, motion toggle, a11y + performance"},{v:"0.7.3",what:"Round4: real locations picker, favorites/recents, auto-connect toggle OFF, notifications, DNS/IPv6 leak check, split polish, admin sales"},
  {v:"0.7.2",what:"Hour round 3 speeds: live up/down from WireGuard counters, ping/jitter, handshake age, server load, full down+up+ping test, speed history, gaming verdict"},
  {v:"0.7.1",what:"Hour round 2: glass premium UI+VFX, real speed test, update check, kill-switch proof, in-app account, admin wired, installer cleanup"},
  {v:"0.7.0",what:"DEEP REMAKE: Mullvad-style simple shell, map first, CONNECT automatic to real Wicked server (account remembered, no choices), extras buried in Advanced, kill-switch opt-in wired through connect, sample locations out of simple mode"},

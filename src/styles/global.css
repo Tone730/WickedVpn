@@ -236,3 +236,62 @@ html[data-theme="light"] .speed-card{background:rgba(255,255,255,.65)}
 /* v0.7.3 round4 locations/leak — glass, decor never eats clicks */
 .location-row .icon-btn{position:relative;z-index:2}
 @media(prefers-reduced-motion:reduce){.location-row{transition:none}}
+
+/* v0.7.4 round5 interactive VFX — premium glass, decor NEVER eats clicks.
+   GPU transform/opacity only; reduced-motion + data-motion=off kill all. */
+.connect:before,.connect:after,.module:before,.module:after,.glass-tilt:before,
+.speed-panel:before,.shell:before,.shell:after{pointer-events:none!important}
+html[data-accent="wicked"]{--green:#35c759;--accent2:#1e78ff}
+html[data-accent="ocean"]{--green:#2fb9ff;--accent2:#35c759}
+html[data-accent="violet"]{--green:#b07bff;--accent2:#ff5fa2}
+html[data-accent="dark"]{--green:#9fd8c3;--accent2:#5b8cff}
+body{background:radial-gradient(1100px 620px at 82% -12%,color-mix(in srgb,var(--green) 18%,transparent),transparent 60%),
+ radial-gradient(900px 520px at -12% 112%,color-mix(in srgb,var(--accent2,#1e78ff) 12%,transparent),transparent 60%),#070a08}
+.page-enter{animation:wicked-page .38s cubic-bezier(.22,1,.36,1) both}
+@keyframes wicked-page{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.glass-tilt{position:relative;transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));
+ transition:transform .25s ease}
+.glass-tilt:before{content:'';position:absolute;inset:0;border-radius:inherit;z-index:0;
+ background:radial-gradient(420px circle at var(--mx,50%) var(--my,0%),rgba(255,255,255,.13),transparent 65%)}
+.glass-tilt>*{position:relative;z-index:1}
+.connect-seq{width:100%;max-width:520px;margin:16px auto 2px}
+.seq-bar{height:6px;border-radius:999px;background:rgba(255,255,255,.10);overflow:hidden}
+.seq-bar i{display:block;height:100%;border-radius:999px;
+ background:linear-gradient(90deg,var(--green),var(--accent2,#1e78ff));
+ transition:width .6s cubic-bezier(.22,1,.36,1)}
+.connect-seq ol{display:flex;justify-content:space-between;gap:8px;list-style:none;margin:10px 0 0;padding:0}
+.seq-step{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.seq-step span{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;
+ border:1px solid rgba(255,255,255,.22);font-size:11px;flex-shrink:0}
+.seq-step.done{color:#d8ffd9}.seq-step.done span{background:var(--green);color:#04150a;border-color:transparent}
+.seq-step.active{color:#fff}.seq-step.active span{border-color:var(--green);color:var(--green);
+ animation:wicked-pulse-dot 1.1s ease-in-out infinite}
+.seq-step.error{color:#ffb4a2}.seq-step.error span{border-color:#ff7a59;color:#ff7a59}
+@keyframes wicked-pulse-dot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.18);opacity:.65}}
+.engine.live{color:#b9ffc4;border-color:rgba(53,199,89,.5);background:rgba(53,199,89,.12)}
+.engine.live i{background:var(--green);box-shadow:0 0 10px var(--green);animation:wicked-pulse-dot 1.6s ease-in-out infinite}
+.engine.working i{background:#e8c48a;animation:wicked-pulse-dot .9s ease-in-out infinite}
+.map-arc{animation:wicked-arc-flow 1.2s linear infinite}
+@keyframes wicked-arc-flow{to{stroke-dashoffset:-2.4}}
+.map-pulse-ring{transform-origin:center;transform-box:fill-box;animation:wicked-ring 2s ease-out infinite}
+@keyframes wicked-ring{0%{transform:scale(.7);opacity:.9}100%{transform:scale(2.6);opacity:0}}
+.map-pin{transition:opacity .15s ease}
+.map-pin:hover,.map-pin:focus-visible{stroke:#fff;stroke-width:.55;outline:none}
+.location-row,.speed-card{transition:transform .18s ease,background .18s ease,border-color .18s ease}
+.location-row:hover{transform:translateX(3px)}
+.speed-card:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--green) 45%,transparent)}
+.nav.active{box-shadow:inset 3px 0 0 var(--green)}
+button{min-height:32px}
+.connectbtn{min-height:56px}
+html[data-motion="off"] *,html[data-motion="off"] *:before,html[data-motion="off"] *:after{
+ animation:none!important;transition:none!important}
+html[data-motion="off"] .glass-tilt{transform:none}
+@media(prefers-reduced-motion:reduce){
+ .page-enter,.map-arc,.map-pulse-ring,.seq-step.active span,.engine i{animation:none!important}
+ .glass-tilt{transform:none}.location-row:hover,.speed-card:hover{transform:none}
+ .seq-bar i{transition:none}}
+@media(forced-colors:active){
+ .seq-bar i{background:Highlight}.seq-step.done span{background:Highlight;color:HighlightText}
+ .glass-tilt:before{display:none}}
+/* performance: paint containment on cards, blur stays capped */
+.module,.connect,.location,.privacy{contain:layout paint}
