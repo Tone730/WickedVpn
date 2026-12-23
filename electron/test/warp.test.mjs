@@ -7,14 +7,17 @@ const warp = require("../warp-core.cjs");
 const KEY = "A".repeat(43) + "=";
 const PEER = "B".repeat(43) + "=";
 
-test("registration request is shaped like the official client", () => {
+test("registration request mirrors the current official 1.1.1.1 client", () => {
+  assert.match(warp.REG_URL, /\/v0a2483\/reg$/);
   const headers = warp.warpRegHeaders();
-  assert.equal(headers["CF-Client-Version"], "a-6.3-2158");
-  assert.match(headers["User-Agent"], /okhttp/);
+  assert.equal(headers["CF-Client-Version"], "a-6.81-2410012252.0");
+  assert.match(headers["User-Agent"], /1\.1\.1\.1/);
+  assert.match(headers["Accept"], /application\/json/);
   const body = JSON.parse(warp.warpRegBody(KEY, "2026-01-01T00:00:00Z"));
   assert.equal(body.key, KEY);
   assert.equal(body.tos, "2026-01-01T00:00:00Z");
   assert.equal(body.install_id, "");
+  assert.equal(body.type, "Android");
   assert.throws(() => warp.warpRegBody("not-a-key"), /PUBLIC_KEY/);
 });
 
@@ -25,22 +28,30 @@ test("endpoint normalization fills in the WARP port", () => {
   assert.throws(() => warp.normalizeEndpoint(""), /ENDPOINT/);
 });
 
-test("parse a realistic Cloudflare /reg response", () => {
-  const resp = { result: { config: {
+test("parse the real top-level /reg response, CIDR suffixes stripped", () => {
+  const resp = { config: {
     peers: [{ public_key: PEER, endpoint: { host: "engage.cloudflareclient.com:0", v4: "162.159.192.1:0" } }],
-    interface: { addresses: { v4: "172.16.0.2", v6: "2606:4700:110:8a1b::1" } },
-  } } };
+    interface: { addresses: { v4: "172.16.0.2/32", v6: "2606:4700:110:8a1b::1/128" } },
+  } };
   const p = warp.parseWarpReg(resp);
   assert.equal(p.peerPublicKey, PEER);
   assert.equal(p.endpoint, "engage.cloudflareclient.com:2408");
   assert.equal(p.v4, "172.16.0.2");
-  assert.ok(p.v6.includes(":"));
+  assert.ok(p.v6.includes(":") && !p.v6.includes("/"));
+});
+
+test("parse still accepts the legacy result-wrapped shape", () => {
+  const resp = { result: { config: {
+    peers: [{ public_key: PEER, endpoint: { host: "h:2408" } }],
+    interface: { addresses: { v4: "172.16.0.2" } },
+  } } };
+  assert.equal(warp.parseWarpReg(resp).v4, "172.16.0.2");
 });
 
 test("parse fails closed on malformed responses", () => {
   assert.throws(() => warp.parseWarpReg({}), /NO_CONFIG/);
-  assert.throws(() => warp.parseWarpReg({ result: { config: { peers: [{ public_key: "short" }], interface: { addresses: { v4: "172.16.0.2" } } } } }), /PEER_KEY/);
-  assert.throws(() => warp.parseWarpReg({ result: { config: { peers: [{ public_key: PEER, endpoint: { host: "h:2408" } }], interface: { addresses: {} } } } }), /NO_V4/);
+  assert.throws(() => warp.parseWarpReg({ config: { peers: [{ public_key: "short" }], interface: { addresses: { v4: "172.16.0.2" } } } }), /PEER_KEY/);
+  assert.throws(() => warp.parseWarpReg({ config: { peers: [{ public_key: PEER, endpoint: { host: "h:2408" } }], interface: { addresses: {} } } }), /NO_V4/);
 });
 
 test("assembled config is a valid full-tunnel WireGuard profile, no script hooks", () => {

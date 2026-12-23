@@ -8,14 +8,21 @@
 // Rules (same as the catalogue entry): personal own-use only, never a Wicked
 // location, never sold. Cloudflare states WARP is not an identity-hiding VPN.
 
-const REG_URL = "https://api.cloudflareclient.com/v0a2158/reg";
+// Cloudflare bumps the required client version periodically and 403s stale
+// ones. These mirror the current official 1.1.1.1 client (matches the
+// maintained wgcf / warp-wireguard-gen tools as of 2025). If registration
+// starts returning WARP_HTTP_403, bump API_VERSION + CF-Client-Version here.
+const API_VERSION = "v0a2483";
+const REG_URL = `https://api.cloudflareclient.com/${API_VERSION}/reg`;
+const CF_CLIENT_VERSION = "a-6.81-2410012252.0";
 
 // Headers mimic Cloudflare's official client so registration is accepted.
 function warpRegHeaders() {
   return {
     "Content-Type": "application/json",
-    "User-Agent": "okhttp/3.12.1",
-    "CF-Client-Version": "a-6.3-2158",
+    "Accept": "application/json; charset=UTF-8",
+    "User-Agent": "1.1.1.1/6.81",
+    "CF-Client-Version": CF_CLIENT_VERSION,
   };
 }
 
@@ -51,7 +58,9 @@ function normalizeEndpoint(host) {
 // Throws on anything malformed so the caller fails closed (never a fake
 // "connected" with a broken profile).
 function parseWarpReg(obj) {
-  const cfg = obj && obj.result && obj.result.config;
+  // The /reg response carries config at the top level; older API versions
+  // wrapped it in `result`. Accept either so a shape change can't break us.
+  const cfg = (obj && obj.config) || (obj && obj.result && obj.result.config);
   if (!cfg) throw new Error("WARP_REG_NO_CONFIG");
   const peer = cfg.peers && cfg.peers[0];
   const peerPublicKey = peer && peer.public_key;
@@ -59,10 +68,15 @@ function parseWarpReg(obj) {
   const ep = peer.endpoint || {};
   const endpoint = normalizeEndpoint(ep.host || ep.v4 || ep.v6 || "");
   const addrs = (cfg.interface && cfg.interface.addresses) || {};
-  const v4 = typeof addrs.v4 === "string" ? addrs.v4.trim() : "";
-  const v6 = typeof addrs.v6 === "string" ? addrs.v6.trim() : "";
+  const v4 = stripCidr(addrs.v4);
+  const v6 = stripCidr(addrs.v6);
   if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(v4)) throw new Error("WARP_REG_NO_V4");
   return { peerPublicKey, endpoint, v4, v6 };
+}
+
+// Cloudflare may return interface addresses with or without a CIDR suffix.
+function stripCidr(s) {
+  return (typeof s === "string" ? s.trim() : "").replace(/\/\d+$/, "");
 }
 
 // Assemble a full-tunnel WireGuard config. No PostUp/PostDown hooks (the

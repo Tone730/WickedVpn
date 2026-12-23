@@ -136,7 +136,9 @@ function httpsPostJson(url, headers, body, timeoutMs) {
     const done = (err, val) => { if (settled) return; settled = true; err ? reject(err) : resolve(val); };
     let req;
     try {
-      req = https.request(url, { method: "POST", headers }, res => {
+      // Cloudflare's WARP API requires TLS 1.2 and rejects TLS 1.3 (Node's
+      // default), so pin the version. HTTP/1.1 is Node's default here.
+      req = https.request(url, { method: "POST", headers, minVersion: "TLSv1.2", maxVersion: "TLSv1.2" }, res => {
         if (res.statusCode < 200 || res.statusCode >= 300) { res.resume(); done(new Error("WARP_HTTP_" + res.statusCode)); return; }
         let data = ""; let len = 0;
         res.setEncoding("utf8");
