@@ -47,7 +47,7 @@ set -euo pipefail
 set -a; . /etc/wicked-vpn/backend.env; set +a
 export BACKEND=http://127.0.0.1:8080 SERVER_ID=wicked-1
 bash /opt/wicked-vpn/server/wireguard/peer-sync.sh
-bash /opt/wicked-vpn/server/wireguard/port-forward-sync.sh || true
+bash /opt/wicked-vpn/server/wireguard/port-forward-sync.sh
 SYNC
 chmod 700 /usr/local/bin/wicked-sync
 cat > /etc/systemd/system/wicked-sync.service <<'UNIT'
