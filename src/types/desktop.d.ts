@@ -61,6 +61,21 @@ declare global {
       proxyStart?: (kind: string, uri: string) => Promise<ServiceResponse>;
       proxyStatus?: (kind: string) => Promise<ServiceResponse>;
       proxyStop?: (kind: string) => Promise<ServiceResponse>;
+      systemProxy?: (action: string, port: number, kind: string) => Promise<ServiceResponse>;
+      splitApply?: (json: string) => Promise<ServiceResponse>;
+      vpnhoodProvision?: (key: string) => Promise<ServiceResponse>;
+      vpnhoodConnect?: (consent: boolean) => Promise<ServiceResponse>;
+      vpnhoodStatus?: () => Promise<ServiceResponse>;
+      homeSetup?: (kind: string, consent: boolean) => Promise<ServiceResponse>;
+      homePeerConnect?: () => Promise<ServiceResponse>;
+      vpnhoodProvisionFile?: () => Promise<ServiceResponse>;
+      simpleStatus?: () => Promise<ServiceResponse>;
+      simpleDisconnect?: () => Promise<ServiceResponse>;
+      simpleSave?: (kind: string, config: string) => Promise<ServiceResponse>;
+      simpleConnect?: (consent: boolean, killSwitch?: boolean) => Promise<ServiceResponse>;
+      simpleForget?: () => Promise<ServiceResponse>;
+      provisionConnect?: (accountNumber: string, backendUrl: string, killSwitch?: boolean) => Promise<ServiceResponse>;
+      accountStatus?: () => Promise<ServiceResponse>;
     };
   }
 }

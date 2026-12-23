@@ -52,3 +52,19 @@ test("v0.7.0 settings: account, saved tunnel forget, advanced toggle", () => {
   assert.equal(JSON.parse(read("package.json")).version, "0.7.0");
   assert.ok(read("server/backend/core.mjs").includes('version: "0.7.0"'));
 });
+
+test("v0.7.0 round 2: peer reuse, kill status truth, tray, CSP, disconnect-all", () => {
+  const core = read("server/backend/core.mjs");
+  assert.ok(core.includes("p.userId === uid && p.deviceHash"), "re-provision reuses peer slot");
+  assert.ok(core.includes("host = 3"), ".2 reserved for manual peer");
+  const eng = read("service/Wicked.Core/Engine/WireGuardTunnelEngine.cs");
+  assert.ok(!eng.includes("KillSwitchActive = EngineFeatureFlags"), "kill status not overwritten");
+  const main = read("electron/main.cjs");
+  assert.ok(main.includes("showMainWindow") && main.includes("shell.openExternal"));
+  assert.ok(read("index.html").includes("https://ipapi.co"), "CSP allows IP proof");
+  const svc = read("service/Wicked.Core/Ipc/WickedPipeServer.cs");
+  assert.ok(svc.includes("Stop EVERYTHING"), "disconnect stops WireGuard too");
+  const idx = read("server/backend/index.mjs");
+  assert.ok(idx.includes('"127.0.0.1"') && idx.includes("x-forwarded-for"), "loopback bind + real client IP");
+  assert.ok(read("server/deploy/update-server.sh").includes('local q='), "env values quoted");
+});

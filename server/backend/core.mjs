@@ -1238,7 +1238,11 @@ export function requestConnection(store, number, deviceId, opts = {}){
     return { ok:false, error:`Server ${server.id} is not provisioned (missing host/WireGuard public key in admin). No config issued — nothing faked.`, provisioned:false };
   const uid = userIdOf(hashAccount(number));
   store.peers ??= [];
-  let peer = store.peers.find(p => p.serverId === server.id && p.publicKey === clientPublicKey);
+  let peer = store.peers.find(p => p.serverId === server.id && p.publicKey === clientPublicKey)
+    // Re-provision from same account+device replaces its old peer (new
+    // keypair every CONNECT must not exhaust the /24 or strand routes).
+    || store.peers.find(p => p.serverId === server.id && p.userId === uid && p.deviceHash === hashDeviceId(deviceId));
+  if (peer) peer.publicKey = clientPublicKey;
   if (!peer){
     const tunnelIp = allocateTunnelIp(store, server);
     if (!tunnelIp) return { ok:false, error:"Server tunnel subnet full — pick another location." };

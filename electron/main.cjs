@@ -383,13 +383,13 @@ ipcMain.handle("wicked:set-tray", async (event, enabled) => {
     tray = new Tray(icon);
     tray.setToolTip("WICKED VPN");
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: "Show WICKED VPN", click: () => { mainWindow?.show(); mainWindow?.focus(); } },
+      { label: "Show WICKED VPN", click: () => showMainWindow() },
       { type: "separator" },
-      { label: "Quit", click: () => app.quit() },
+      { label: "Quit", click: () => { app.isQuitting = true; app.quit(); } },
     ]));
     tray.on("click", () => {
-      if (!mainWindow) return;
-      mainWindow.isVisible() ? mainWindow.hide() : (mainWindow.show(), mainWindow.focus());
+      if (!mainWindow || mainWindow.isDestroyed()) { showMainWindow(); return; }
+      mainWindow.isVisible() ? mainWindow.hide() : showMainWindow();
     });
     return { ok: true };
   } catch { tray = null; return { ok: false, error: "TRAY_UNAVAILABLE" }; }
@@ -424,6 +424,11 @@ ipcMain.handle("wicked:notify", async (event, title, body) => {
   } catch { return { ok: false, error: "NOTIFICATION_FAILED" }; }
 });
 
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show(); mainWindow.focus();
+}
 function createWindow() {
   const win = new BrowserWindow({
     width: 1440,
@@ -460,6 +465,11 @@ function createWindow() {
   });
 
   mainWindow = win;
+  win.on("close", (event) => {
+    // Tray ON (opt-in): close hides to tray instead of quitting, so the
+    // tunnel UI is always one click away. Tray OFF: normal quit.
+    if (tray && !app.isQuitting) { event.preventDefault(); win.hide(); }
+  });
   win.on("closed", () => { if (mainWindow === win) mainWindow = null; });
   if (isDev) win.loadURL(DEV_ORIGIN);
   else win.loadFile(path.join(__dirname, "../dist/index.html"));
