@@ -3,7 +3,7 @@
 <style>body{font-family:system-ui;background:#0b0f14;color:#e8eef4;padding:20px}input,button,select{padding:8px;border-radius:8px;margin:2px}button{cursor:pointer}table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid #26313d;padding:8px;text-align:left}.badge{padding:2px 8px;border-radius:99px;background:#1c2836}.pending{color:#ffd166}.active{color:#7bf1a8}.denied,.suspended,.expired{color:#ff8fa3}pre{background:#141b24;padding:12px;border-radius:12px;overflow:auto}</style></head>
 <body><h1><img src="logo.svg" alt="Wicked VPN logo" width="48" height="48" style="vertical-align:middle;border-radius:50%"> Wicked VPN Admin</h1>
 <p>Token stays in this tab only (never saved). Backend must have <code>ADMIN_TOKEN</code> set. Account numbers are never shown — users are hash-prefix ids. Set DATA_FILE on backend so grants survive restart. Roles: super/operator/viewer tokens. 2FA code needed for changes if ADMIN_TOTP_SECRET set.</p>
-<input id="url" placeholder="Backend URL https://..." size="36">
+<input id="url" value="https://74-208-225-26.sslip.io" placeholder="Backend URL https://..." size="36">
 <input id="tok" type="password" placeholder="Admin token"><input id="otp" placeholder="2FA code (if set)" size="14">
 <button onclick="loadAll()">Load users</button>
 <select id="fstatus"><option value="">All statuses</option><option>pending</option><option>active</option><option>denied</option><option>suspended</option><option>expired</option></select>
