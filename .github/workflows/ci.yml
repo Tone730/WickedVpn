@@ -16,6 +16,7 @@ jobs:
       - run: npm install
       - run: npm run build
       - run: npm run test:desktop
+      - run: npm run test:backend
 
   windows-core-scaffold:
     runs-on: windows-latest
