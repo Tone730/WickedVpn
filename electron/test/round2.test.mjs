@@ -19,7 +19,7 @@ test("kill proof pass only policy+blocked",()=>{
   assert.match(round2,/policyActive && i\.fetchBlocked/);
   assert.match(panel,/killSwitchStatus/);});
 test("in-app account onboarding no email",()=>{
-  assert.match(simple,/Create free account \(no email\)/);
+  assert.match(simple,/auto-create silently/); assert.ok(!simple.includes("Create free account"));
   assert.match(simple,/WICKED_BACKEND\}\/account/);
   assert.match(round2,/validNewAccount/);});
 test("error recovery one next action",()=>{ assert.match(round2,/recoveryAction/);
