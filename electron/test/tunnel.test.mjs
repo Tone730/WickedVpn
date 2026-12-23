@@ -17,16 +17,16 @@ function setup(plan = "pro") {
 test("one-click assigned config: full tunnel, dns inside, mtu, keepalive, peer registered", () => {
   const { store, num } = setup();
   const r = requestConnection(store, num, "device-1234", { clientPublicKey: PUB });
-  assert.ok(r.ok, r.error); assert.equal(r.tunnelIp, "10.8.0.2"); assert.equal(r.mtu, 1420);
+  assert.ok(r.ok, r.error); assert.equal(r.tunnelIp, "10.8.0.3"); assert.equal(r.mtu, 1420);
   assert.ok(r.config.includes("AllowedIPs = 0.0.0.0/0, ::/0"));
   assert.ok(r.config.includes("DNS = 1.1.1.1")); assert.ok(r.config.includes("Endpoint = vpn.example.com:51820"));
   assert.ok(r.config.includes("PersistentKeepalive = 25")); assert.ok(r.audit.ok);
-  assert.ok(r.serverPeerCommand.includes("allowed-ips 10.8.0.2/32"));
+  assert.ok(r.serverPeerCommand.includes("allowed-ips 10.8.0.3/32"));
   const sync = peerSyncPlan(store, "us-nyc-1");
-  assert.deepEqual(sync.keepPeers, [{ publicKey: PUB, allowedIps: "10.8.0.2/32", userId: sync.keepPeers[0].userId }]);
+  assert.deepEqual(sync.keepPeers, [{ publicKey: PUB, allowedIps: "10.8.0.3/32", userId: sync.keepPeers[0].userId }]);
   // second user gets next IP, same user reconnect reuses
   const again = requestConnection(store, num, "device-1234", { clientPublicKey: PUB });
-  assert.equal(again.tunnelIp, "10.8.0.2");
+  assert.equal(again.tunnelIp, "10.8.0.3");
 });
 test("unprovisioned / no server = honest refusal, no fake config", () => {
   const store = createStore(); const { accountNumber } = createAccount(store);
@@ -56,7 +56,7 @@ test("port forwarding: allocation, NAT commands, plan gate, limits, release, exp
   assert.ok(pf.ok, pf.error);
   assert.ok(pf.forward.externalPort >= 40000 && pf.forward.externalPort <= 60999);
   assert.equal(pf.commands.length, 4); // tcp+udp dnat+forward
-  assert.ok(pf.commands[0].includes(`dnat to 10.8.0.2:25565`));
+  assert.ok(pf.commands[0].includes(`dnat to 10.8.0.3:25565`));
   assert.ok(pf.commands[0].includes(`dport ${pf.forward.externalPort}`));
   // basic limit 1
   assert.ok(!userPortForward(store, num, { protocol: "tcp", internalPort: 80 }).ok);
@@ -105,9 +105,9 @@ test("client finalize + watchdog + request body (private key never sent)", () =>
 test("tunnel ip allocation + persistence of peers/forwards", () => {
   const { store, num } = setup();
   requestConnection(store, num, "device-1234", { clientPublicKey: PUB, portForward: { protocol: "tcp", internalPort: 443 } });
-  assert.equal(allocateTunnelIp(store, store.servers[0]), "10.8.0.3");
+  assert.equal(allocateTunnelIp(store, store.servers[0]), "10.8.0.4"); // .2 manual-reserved, .3 first provisioned
   const restored = deserializeStore(serializeStore(store));
-  assert.equal(restored.peers[0].tunnelIp, "10.8.0.2");
+  assert.equal(restored.peers[0].tunnelIp, "10.8.0.3");
   assert.equal(restored.portForwards.length, 1);
   assert.equal(restored.servers[0].wgPublicKey, SRVPUB);
 });

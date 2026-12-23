@@ -39,7 +39,12 @@ async function adminGate(req,res,write,superOnly=false){
   return role;
 }
 const server = createServer(async (req, res) => {
-  const ip = req.socket.remoteAddress || "unknown";
+  // Behind Caddy every socket is loopback; real client is X-Forwarded-For
+  // (only trusted from loopback, i.e. our own reverse proxy).
+  const sock = req.socket.remoteAddress || "unknown";
+  const xff = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  const ip = (sock === "127.0.0.1" || sock === "::1") && xff ? xff : sock;
+  const localSync = (sock === "127.0.0.1" || sock === "::1") && !xff;
   const url0 = new URL(req.url, "http://localhost");
   // Honeypot: paths no real client uses. Any hit = scanner/probe. Fake 404.
   if (["/admin/login","/.env","/wp-admin","/config","/account/free","/debug"].includes(url0.pathname)) {
@@ -49,7 +54,7 @@ const server = createServer(async (req, res) => {
   const lock = isLockedOut(store, ip);
   if (lock.locked && url0.pathname.startsWith("/account")) return send(res, 429, { ok:false, error:"Too many failed attempts — temporarily locked out.", retryAfterMs: lock.retryAfterMs });
   if ((url0.pathname === "/account/connect" || url0.pathname === "/account") && !allowProvision(ip)) { recordSecurityEvent(store, { kind:"rate-limit", ip, detail:"provision "+url0.pathname }); return send(res, 429, { ok:false, error:"Too many provisioning attempts — wait a minute." }); }
-  if (!allow(ip)) { recordSecurityEvent(store, { kind:"rate-limit", ip, detail:url0.pathname }); return send(res, 429, { ok:false, error:"Too many requests — wait a minute." }); }
+  if (!localSync && !allow(ip)) { // local peer-sync never rate-limited out recordSecurityEvent(store, { kind:"rate-limit", ip, detail:url0.pathname }); return send(res, 429, { ok:false, error:"Too many requests — wait a minute." }); }
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url, "http://localhost");
   if (req.method === "GET" && url.pathname === "/health") return send(res,200,health(store));
@@ -172,4 +177,4 @@ setInterval(() => {
   const refreshed = registerEnvServer(store, process.env);
   if (refreshed.ok) save(); // Keep server health timestamps durable.
 }, 60000).unref();
-server.listen(port,()=>console.log(`wicked-vpn-backend listening on ${port}`));
+server.listen(port, process.env.HOST || "127.0.0.1", ()=>console.log(`wicked-vpn-backend listening on ${process.env.HOST || "127.0.0.1"}:${port}`)); // loopback only behind Caddy HTTPS

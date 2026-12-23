@@ -83,7 +83,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.6.2",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.7.0",
     accounts: store.accounts.size, directorySample: !(store.servers??[]).some(x=>x.enabled&&x.host&&x.wgPublicKey),
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -1102,7 +1102,7 @@ export function allocateTunnelIp(store, server){
   const subnet = server.tunnelSubnet || "10.8.0.0/24";
   const base = subnet.replace(/\.0\/24$/, "");
   const used = new Set((store.peers ?? []).filter(p => p.serverId === server.id && p.tunnelIp).map(p => p.tunnelIp));
-  for (let host = 2; host <= 254; host++){ const ip = `${base}.${host}`; if (!used.has(ip)) return ip; }
+  for (let host = 3; host <= 254; host++){ const ip = `${base}.${host}`; if (!used.has(ip)) return ip; }
   return null; // /24 full — honest failure, add another server/subnet
 }
 export function buildClientConfig({ privateKeyPlaceholder = "__WICKED_PRIVATE_KEY__", tunnelIp, dns, mtu, server }){
@@ -1295,7 +1295,7 @@ export const DATA_INVENTORY = [
 ];
 export function transparencyReport(store, now = Date.now()){
   pruneStore(store, now);
-  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.6.2",
+  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.7.0",
     claim:"No activity logs: no traffic, destinations, DNS queries, source IPs, or connection timestamps are collected. This is a design statement, not yet an independent audit.",
     audited:false, ramOnlyServers:"required for production servers (server/ram-only/check.sh); no production server exists yet",
     accounts:store.accounts.size, legalRequestsReceived:store.legalRequests?.length ?? 0,

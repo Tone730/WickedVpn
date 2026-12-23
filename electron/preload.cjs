@@ -58,9 +58,9 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   simpleStatus: () => ipcRenderer.invoke("wicked:simple-status"),
   simpleDisconnect: () => ipcRenderer.invoke("wicked:simple-disconnect"),
   simpleSave: (kind, config) => ipcRenderer.invoke("wicked:simple-save", String(kind ?? ""), String(config ?? "")),
-  simpleConnect: (consent) => ipcRenderer.invoke("wicked:simple-connect", consent === true),
+  simpleConnect: (consent, killSwitch) => ipcRenderer.invoke("wicked:simple-connect", consent === true, killSwitch === true),
   simpleForget: () => ipcRenderer.invoke("wicked:simple-forget"),
-  provisionConnect: (accountNumber, backendUrl) =>
-    ipcRenderer.invoke("wicked:provision-connect", String(accountNumber ?? ""), String(backendUrl ?? "")),
+  provisionConnect: (accountNumber, backendUrl, killSwitch) =>
+    ipcRenderer.invoke("wicked:provision-connect", String(accountNumber ?? ""), String(backendUrl ?? ""), killSwitch === true),
   accountStatus: () => ipcRenderer.invoke("wicked:account-status")
 }));

@@ -361,15 +361,14 @@ public sealed class WickedPipeServer(
                 try
                 {
                     if (wireGuardEngine.Status.Phase is ConnectionPhase.Connected or ConnectionPhase.Connecting or ConnectionPhase.Faulted)
-                    {
                         await wireGuardEngine.DisconnectAsync(cancellationToken);
-                        response = new IpcResponse(true, "disconnect", wireGuardEngine.Status);
-                    }
-                    else
-                    {
-                        await engine.DisconnectAsync(cancellationToken);
-                        response = new IpcResponse(true, "disconnect", engine.Status);
-                    }
+                    try { await engine.DisconnectAsync(cancellationToken); } catch { }
+                    externalLayers.StopTor(); externalLayers.StopOpenVpn();
+                    await externalLayers.StopAmneziaAsync(cancellationToken);
+                    await externalLayers.WarpDisconnectAsync(cancellationToken);
+                    foreach (var pk in new[] { "shadowsocks", "xray", "hysteria", "wstunnel", "chisel", "dnscrypt" })
+                        externalLayers.StopProxy(pk);
+                    response = new IpcResponse(true, "disconnect", wireGuardEngine.Status);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -599,6 +598,10 @@ public sealed class WickedPipeServer(
                     response = new IpcResponse(false, "simple-connect", engine.Status, "NO_SAVED_TUNNEL", "none");
                     break;
                 }
+                var killOptIn = false;
+                try { if (!string.IsNullOrWhiteSpace(request.LayerConfig)) {
+                    using var kd = JsonDocument.Parse(request.LayerConfig);
+                    killOptIn = kd.RootElement.TryGetProperty("killSwitch", out var kv) && kv.GetBoolean(); } } catch { }
                 try {
                     var (kind, cfg) = saved.Value;
                     string detail;
@@ -606,7 +609,7 @@ public sealed class WickedPipeServer(
                     {
                         var conf = kind == "home-wireguard" ? ReadHomePeerConfig() : cfg;
                         await wireGuardEngine.ConnectWireGuardAsync(
-                            new WireGuardConnectRequest("simple-tunnel", conf, false), cancellationToken);
+                            new WireGuardConnectRequest("simple-tunnel", conf, killOptIn), cancellationToken);
                         detail = kind;
                     }
                     else if (kind == "openvpn") detail = externalLayers.StartOpenVpn(cfg);
@@ -666,13 +669,15 @@ public sealed class WickedPipeServer(
                 // vaulted DPAPI on first use; keypair is generated in-service;
                 // only the public key leaves the PC. No manual config file.
                 try {
-                    string? account = null; string? backendUrl = null;
+                    string? account = null; string? backendUrl = null; var killOptIn = false;
                     if (!string.IsNullOrWhiteSpace(request.LayerConfig)) {
                         using var doc = JsonDocument.Parse(request.LayerConfig);
                         if (doc.RootElement.TryGetProperty("accountNumber", out var a))
                             account = a.GetString();
                         if (doc.RootElement.TryGetProperty("backendUrl", out var b))
                             backendUrl = b.GetString();
+                        if (doc.RootElement.TryGetProperty("killSwitch", out var k))
+                            killOptIn = k.GetBoolean();
                     }
                     var digits = new string((account ?? "").Where(char.IsDigit).ToArray());
                     if (digits.Length == 16) SimpleTunnelVault.SaveAccount(digits);
@@ -687,11 +692,11 @@ public sealed class WickedPipeServer(
                     // retry covers that window instead of failing John.
                     try {
                         await wireGuardEngine.ConnectWireGuardAsync(
-                            new WireGuardConnectRequest("wicked-server", config, false), cancellationToken);
+                            new WireGuardConnectRequest("wicked-server", config, killOptIn), cancellationToken);
                     } catch (WireGuardHandshakeException) {
                         await Task.Delay(12000, cancellationToken);
                         await wireGuardEngine.ConnectWireGuardAsync(
-                            new WireGuardConnectRequest("wicked-server", config, false), cancellationToken);
+                            new WireGuardConnectRequest("wicked-server", config, killOptIn), cancellationToken);
                     }
                     response = new IpcResponse(true, "provision-connect",
                         wireGuardEngine.Status, null, "wireguard");
@@ -712,6 +717,11 @@ public sealed class WickedPipeServer(
                 // v0.6.1: stop non-engine kinds too (Tor/proxy/WARP/OpenVPN/
                 // Amnezia) so CONNECT always has a real stop path.
                 try {
+                    // Stop EVERYTHING, WireGuard included — DISCONNECT must
+                    // never leave a tunnel running behind a cleared UI.
+                    if (wireGuardEngine.Status.Phase is ConnectionPhase.Connected or ConnectionPhase.Connecting or ConnectionPhase.Faulted)
+                        await wireGuardEngine.DisconnectAsync(cancellationToken);
+                    try { await engine.DisconnectAsync(cancellationToken); } catch { }
                     externalLayers.StopTor(); externalLayers.StopOpenVpn();
                     await externalLayers.StopAmneziaAsync(cancellationToken);
                     await externalLayers.WarpDisconnectAsync(cancellationToken);

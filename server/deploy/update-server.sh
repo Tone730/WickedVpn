@@ -13,6 +13,10 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 HOST_IP="$(curl -fsS --max-time 5 https://api.ipify.org || hostname -I | awk '{print $1}')"
 [ -n "$HOST_IP" ] || { echo "Cannot detect public IP."; exit 1; }
+command -v wg >/dev/null || { echo "WireGuard not installed — run one-click.sh first."; exit 1; }
+wg show wg0 >/dev/null 2>&1 || { echo "wg0 is not up — run one-click.sh first."; exit 1; }
+command -v node >/dev/null || apt-get update -y && apt-get install -y nodejs
+id wicked >/dev/null 2>&1 || useradd --system --home /var/lib/wicked-vpn --shell /usr/sbin/nologin wicked
 WG_PUB="$(wg show wg0 public-key)"
 SSLIP_HOST="$(echo "$HOST_IP" | tr '.' '-').sslip.io"
 mkdir -p /etc/wicked-vpn /var/lib/wicked-vpn /opt/wicked-vpn
@@ -20,10 +24,11 @@ cp -r "$REPO_DIR/server" /opt/wicked-vpn/
 chown -R wicked:wicked /var/lib/wicked-vpn 2>/dev/null || true
 ENV_FILE=/etc/wicked-vpn/backend.env
 touch "$ENV_FILE"; chmod 600 "$ENV_FILE"
-set_env() { # key value — replace or append, never duplicate
-  if grep -q "^$1=" "$ENV_FILE"; then
-    sed -i "s|^$1=.*|$1=$2|" "$ENV_FILE"
-  else echo "$1=$2" >> "$ENV_FILE"; fi
+set_env() { # key value — replace or append, quoted so sourcing is safe
+  local q="\"$2\""
+  grep -v "^$1=" "$ENV_FILE" > "$ENV_FILE.tmp" || true
+  mv "$ENV_FILE.tmp" "$ENV_FILE"; chmod 600 "$ENV_FILE"
+  echo "$1=$q" >> "$ENV_FILE"
 }
 grep -q '^PORT=' "$ENV_FILE" || echo "PORT=8080" >> "$ENV_FILE"
 grep -q '^DATA_FILE=' "$ENV_FILE" || echo "DATA_FILE=/var/lib/wicked-vpn/data.json" >> "$ENV_FILE"
@@ -94,6 +99,10 @@ if [ ! -f "$OWNER_FILE" ]; then
   umask 077; printf '%s\n' "$ACCT" > "$OWNER_FILE"; chmod 600 "$OWNER_FILE"
   echo "Owner account created and granted pro."
 fi
-echo "Backend HTTPS: https://$SSLIP_HOST"
+if curl -fsS --max-time 10 "https://$SSLIP_HOST/health" >/dev/null; then
+  echo "Backend HTTPS verified: https://$SSLIP_HOST"
+else
+  echo "WARNING: https://$SSLIP_HOST/health did not answer — open ports 80+443 TCP in your host panel, then re-run this script. The app cannot provision until HTTPS works."
+fi
 echo "Your Wicked account number (type once in the app): $(cat "$OWNER_FILE")"
 echo "Then in WickedVpn: CONNECT -> Wicked server automatic -> Connect automatically."
