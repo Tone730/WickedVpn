@@ -325,6 +325,19 @@ export const FREE_TUNNELS: FreeTunnel[] = [
     free: "Open-source self-host core; check current free/paid split.",
     limits: "Your server/control plane to operate.",
     steps: "Self-host Netmaker, add nodes, use your own egress gateway." }),
+  // v0.8: keyless secondary paths — zero account, zero card, own use only.
+  T({ id: "warp-wg", name: "Cloudflare WARP — keyless WireGuard (own use)", action: "guide", rank: 53, group: "provider",
+    url: "https://developers.cloudflare.com/warp-client/get-started/",
+    free: "No account, no card, unlimited data. A personal WARP WireGuard profile — the device registers itself, so there is nothing to sign up for.",
+    limits: "Nearest Cloudflare edge only — no country choice, no port forwarding. Cloudflare states WARP is not an identity-hiding VPN, and their terms forbid using WARP to provide a VPN/proxy service, so it can never be a Wicked location or be sold.",
+    warning: "Personal own-use only — never a Wicked location, never resold. Cloudflare's terms prohibit providing a VPN/proxy service on WARP.",
+    steps: "Install Cloudflare's WARP (warp-cli, keyless) or generate a personal WARP WireGuard profile, then import that .conf under 'Any WireGuard'. Cloudflare registers the device for you — nothing to type." }),
+  T({ id: "freeopenvpn", name: "FreeOpenVPN.org public servers (no account)", action: "guide", rank: 54, group: "experimental",
+    url: "https://www.freeopenvpn.org/",
+    free: "Public free OpenVPN servers in several countries, no sign-up.",
+    limits: "Shared username/password posted publicly and rotated daily; strangers run the servers; LOGS likely; speeds vary; often blocked. Never for banking or any sensitive login.",
+    warning: "Shared public credentials + likely logs. Casual own-use only — never sold, never for sensitive accounts. Wicked does not scrape their list.",
+    steps: "Pick a country on freeopenvpn.org, download its .ovpn and read that day's login, then import the .ovpn under 'Any OpenVPN'." }),
 ];
 
 export const FREE_TUNNEL_FALLBACK: string[] =
