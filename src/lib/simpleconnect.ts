@@ -21,7 +21,7 @@ const STR = {
   en: {
     title: "Connect — pick one",
     wicked: "1. Wicked server — automatic (recommended)",
-    wickedBody: "No config file. Enter your 16-digit Wicked account number once; Wicked creates your tunnel on our server and connects. After that, CONNECT is one tap.",
+    wickedBody: "No config file, no account number to type. Wicked creates your tunnel on our server and connects automatically.",
     wickedBtn: "Connect automatically",
     accountPh: "1234 5678 9012 3456",
     accountSaved: "Account saved on this PC — just tap Connect automatically.",
