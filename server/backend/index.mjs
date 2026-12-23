@@ -54,10 +54,20 @@ const server = createServer(async (req, res) => {
   const lock = isLockedOut(store, ip);
   if (lock.locked && url0.pathname.startsWith("/account")) return send(res, 429, { ok:false, error:"Too many failed attempts — temporarily locked out.", retryAfterMs: lock.retryAfterMs });
   if ((url0.pathname === "/account/connect" || url0.pathname === "/account") && !allowProvision(ip)) { recordSecurityEvent(store, { kind:"rate-limit", ip, detail:"provision "+url0.pathname }); return send(res, 429, { ok:false, error:"Too many provisioning attempts — wait a minute." }); }
-  if (!localSync && !allow(ip)) { // local peer-sync never rate-limited out recordSecurityEvent(store, { kind:"rate-limit", ip, detail:url0.pathname }); return send(res, 429, { ok:false, error:"Too many requests — wait a minute." }); }
+  if (!localSync && !allow(ip)) { recordSecurityEvent(store, { kind:"rate-limit", ip, detail:url0.pathname }); return send(res, 429, { ok:false, error:"Too many requests — wait a minute." }); }
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url, "http://localhost");
   if (req.method === "GET" && url.pathname === "/health") return send(res,200,health(store));
+  if (req.method === "GET" && url.pathname === "/speedtest") {
+    // Real download test against THIS server (capped, rate-limited above).
+    // Incompressible-ish payload so Mbps math is honest, no-store.
+    const bytes = Math.min(5_000_000, Math.max(10_000, Number(url.searchParams.get("bytes")) || 2_000_000));
+    const buf = Buffer.alloc(bytes);
+    for (let i = 0; i < bytes; i += 4096) buf.writeUInt32LE((i * 2654435761) >>> 0, i);
+    res.writeHead(200, { "content-type": "application/octet-stream", "content-length": bytes,
+      "cache-control": "no-store", "access-control-allow-origin": "*" });
+    return res.end(buf);
+  }
   if (req.method === "GET" && url.pathname === "/directory") return send(res,200,directoryOf(store));
   if (req.method === "GET" && url.pathname === "/directory/best") { const r=pickServer(store,{country:url.searchParams.get("country")||undefined,city:url.searchParams.get("city")||undefined,kind:url.searchParams.get("kind")||undefined,category:url.searchParams.get("category")||undefined}); return send(res,r.ok?200:404,r); }
   if (req.method === "GET" && url.pathname === "/access/public-key") return send(res,200,accessPublicKey(store,process.env));
