@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const read = p => readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 
-test("v0.7.4 deep remake: simple shell, map first, no sample clutter", () => {
+test("v0.7.5 deep remake: simple shell, map first, no sample clutter", () => {
   const app = read("src/app/App.tsx");
-  assert.ok(app.includes("v0.7.4") && app.includes("DEEP REMAKE"));
+  assert.ok(app.includes("v0.7.5") && app.includes("DEEP REMAKE"));
   // Map renders before the connect card on Overview (Mullvad-style).
   assert.ok(app.indexOf("<IpMapPanel") < app.indexOf('className="connect glass-tilt"'), "map first");
   // Simple mode: only real locations reach the map; samples are Advanced.
@@ -21,7 +21,7 @@ test("v0.7.4 deep remake: simple shell, map first, no sample clutter", () => {
   assert.ok(map.includes("animateZoom(connected ? 3 : 1)"), "zoom in on connect, out on disconnect");
 });
 
-test("v0.7.4 CONNECT automatic: account remembered, no choices in main flow", () => {
+test("v0.7.5 CONNECT automatic: account remembered, no choices in main flow", () => {
   const app = read("src/app/App.tsx");
   assert.ok(app.includes('simple==="choose"&&accountSaved'), "remembered account connects directly");
   assert.ok(app.includes('provisionConnect("","",killOptIn)'), "no sheet when account saved");
@@ -31,7 +31,7 @@ test("v0.7.4 CONNECT automatic: account remembered, no choices in main flow", ()
     assert.ok(!panel.includes(extra), extra + " is an Advanced extra, not main flow");
 });
 
-test("v0.7.4 kill switch opt-in wired through every WireGuard connect", () => {
+test("v0.7.5 kill switch opt-in wired through every WireGuard connect", () => {
   const app = read("src/app/App.tsx");
   assert.ok(app.includes("wicked.killSwitchOptIn") && app.includes("killSwitchRemove"));
   assert.ok(app.includes("simpleConnect(autoConsent,killOptIn)"));
@@ -46,14 +46,14 @@ test("v0.7.4 kill switch opt-in wired through every WireGuard connect", () => {
   assert.ok(app.includes("Not proven leak-proof yet") || app.includes("still needs the Windows proof"));
 });
 
-test("v0.7.4 settings: account, saved tunnel forget, advanced toggle", () => {
+test("v0.7.5 settings: account, saved tunnel forget, advanced toggle", () => {
   const app = read("src/app/App.tsx");
   assert.ok(app.includes("simpleForget") && app.includes("accountStatus"));
-  assert.equal(JSON.parse(read("package.json")).version, "0.7.4");
-  assert.ok(read("server/backend/core.mjs").includes('version: "0.7.4"'));
+  assert.equal(JSON.parse(read("package.json")).version, "0.7.5");
+  assert.ok(read("server/backend/core.mjs").includes('version: "0.7.5"'));
 });
 
-test("v0.7.4 round 2: peer reuse, kill status truth, tray, CSP, disconnect-all", () => {
+test("v0.7.5 round 2: peer reuse, kill status truth, tray, CSP, disconnect-all", () => {
   const core = read("server/backend/core.mjs");
   assert.ok(core.includes("p.userId === uid && p.deviceHash"), "re-provision reuses peer slot");
   assert.ok(core.includes("host = 3"), ".2 reserved for manual peer");

@@ -1,11 +1,16 @@
-# Wicked VPN — Launch Checklist (audited v0.5.1 — completeness audit: docs/COMPLETE_AUDIT_V051.md)
+# Wicked VPN — Launch Checklist (audited v0.7.5 — deep remake rounds v0.7.0–v0.7.5)
 
 Goal: free first, prove it beats John's $5/mo Mullvad, then sell and
 reinvest sales into servers (and, if it takes off, upgrading the Muse
 plan from project revenue — John's stated plan).
 Full-use steps: docs/FULL_USE_GUIDE.md + in-app Settings → Full-use setup.
 
-## ✅ Done in repo (through v0.5.1)
+## ✅ Done in repo (through v0.7.5)
+- [x] Deep remake: one-tap CONNECT automatic to the real IONOS Wicked server,
+      auto-account 7-day Pro trial, glass premium UI + VFX, map zoom/pulse,
+      live speeds/ping/jitter/server load, real locations picker, leak checks
+- [x] First real server LIVE: IONOS VPS, WireGuard UDP 51820, backend +
+      Caddy HTTPS (sslip.io), peer-sync; site/admin/mobile premium glass
 - [x] Windows EXE (NSIS + portable), logo everywhere, EN/ES, crash screen
 - [x] Bundled WireGuard + Tor + Shadowsocks/Xray/Hysteria engines (pinned)
 - [x] Real tunnel: assigned-server one-click, handshake-verified, leak audit,
@@ -32,8 +37,7 @@ Full-use steps: docs/FULL_USE_GUIDE.md + in-app Settings → Full-use setup.
 
 ## 🔴 Blockers before charging anyone (John/real-world, not code)
 - [ ] Install current EXE on John's PC, UI renders, tunnel connects, IP pin moves
-- [ ] Backend deployed with ADMIN_TOKEN + DATA_FILE + ACCESS_PRIVATE_KEY_B64
-- [ ] First real server added in Admin (home port-forward or ~$5/mo VPS)
+- [ ] One-time server update run on IONOS: `cd ~/WickedVpn && git pull && bash server/deploy/update-server.sh` (prints owner account number)
 - [ ] Kill switch proven on Windows (WFP) — currently gated OFF
 - [ ] Benchmark passes vs Mullvad — keep Mullvad until then
 - [ ] Stripe/PayPal accounts + checkout links + webhook secrets
