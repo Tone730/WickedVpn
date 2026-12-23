@@ -267,7 +267,7 @@ ipcMain.handle("wicked:home-setup", async (event, kind, consent) => {
 });
 for (const [channel, command, timeout] of [
   ["wicked:simple-status", "simple-status", 10000],
-  ["wicked:simple-disconnect", "simple-disconnect", 30000],
+  ["wicked:simple-disconnect", "simple-disconnect", 90000], // tunnel uninstall can take 30s+; UI must outlast it
   ["wicked:simple-forget", "simple-forget", 10000],
   ["wicked:home-peer-connect", "home-peer-connect", 60000],
   ["wicked:vpnhood-provision-file", "vpnhood-provision-file", 30000],
@@ -316,7 +316,7 @@ ipcMain.handle("wicked:simple-connect", async (event, consent, killSwitch) => {
 });
 ipcMain.handle("wicked:disconnect", async event => {
   assertTrustedFrame(event);
-  return requestService({ command: "disconnect" }, 45000);
+  return requestService({ command: "disconnect" }, 90000);
 });
 // Real TCP-connect latency probe to a user-specified server. Rate-limited,
 // validated, no payload sent. Sample locations have no host and cannot probe.

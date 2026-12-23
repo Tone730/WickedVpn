@@ -62,7 +62,7 @@ const STR = {
   es: {
     title: "Conectar — elige uno",
     wicked: "1. Servidor Wicked — automático (recomendado)",
-    wickedBody: "Sin archivo. Escribe tu número de cuenta Wicked de 16 dígitos una vez; Wicked crea tu túnel en nuestro servidor y conecta. Después, CONECTAR es un toque.",
+    wickedBody: "Sin archivo, sin número de cuenta que escribir. Wicked crea tu túnel en nuestro servidor y conecta automáticamente.",
     wickedBtn: "Conectar automáticamente",
     accountPh: "1234 5678 9012 3456",
     accountSaved: "Cuenta guardada en esta PC — solo toca Conectar automáticamente.",

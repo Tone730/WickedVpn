@@ -1,11 +1,11 @@
-# Wicked VPN — Launch Checklist (audited v0.7.7)
+# Wicked VPN — Launch Checklist (audited v0.7.8)
 
 Goal: free first, prove it beats John's $5/mo Mullvad, then sell and
 reinvest sales into servers (and, if it takes off, upgrading the Muse
 plan from project revenue — John's stated plan).
 Full-use steps: docs/FULL_USE_GUIDE.md + in-app Settings → Full-use setup.
 
-## ✅ Done in repo (through v0.7.6)
+## ✅ Done in repo (through v0.7.8)
 - [x] Deep remake: one-tap CONNECT automatic to the real IONOS Wicked server,
       auto-account 7-day Pro trial, glass premium UI + VFX, map zoom/pulse,
       live speeds/ping/jitter/server load, real locations picker, leak checks

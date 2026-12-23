@@ -4,7 +4,24 @@ param(
     [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
     [string]$ServiceExePath,
 
-    [string]$AllowedClientSid = ([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    # Default: the interactive desktop user (owner of explorer.exe), NOT
+    # whoever approved the UAC prompt. If an admin account different from
+    # the everyday desktop user elevates the installer, using the elevated
+    # identity would ACL the control pipe to the wrong user and the app
+    # could never reach the service. Falls back to the current identity.
+    [string]$AllowedClientSid = $(
+        $desktopSid = $null
+        try {
+            $explorer = Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" |
+                Select-Object -First 1
+            if ($explorer) {
+                $owner = Invoke-CimMethod -InputObject $explorer -MethodName GetOwnerSid
+                if ($owner.ReturnValue -eq 0 -and $owner.Sid) { $desktopSid = $owner.Sid }
+            }
+        } catch { }
+        if ($desktopSid) { $desktopSid }
+        else { [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+    )
 )
 
 $ErrorActionPreference = "Stop"

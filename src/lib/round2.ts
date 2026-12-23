@@ -1,7 +1,7 @@
 // v0.7.2 hour-round-2 pure logic: real speed math, update compare,
 // kill-switch proof verdict, account onboarding validation, error recovery.
 // No fake numbers: every value here is computed from a real measurement.
-export const APP_VERSION = "0.7.7";
+export const APP_VERSION = "0.7.8";
 export const WICKED_BACKEND = "https://74-208-225-26.sslip.io";
 export const RELEASES_API = "https://api.github.com/repos/Tone730/WickedVpn/releases/latest";
 export const RELEASES_PAGE = "https://github.com/Tone730/WickedVpn/releases";
