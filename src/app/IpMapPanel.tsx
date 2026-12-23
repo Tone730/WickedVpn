@@ -13,10 +13,10 @@ const loadInfo = (key: string): IpInfo | null => {
   try { const v = JSON.parse(localStorage.getItem(key) || "null"); return v && v.ip ? v : null; } catch { return null; }
 };
 
-export function IpMapPanel({ lang, phase, locations, selected, onSelect }: {
-  lang: Lang; phase: string; locations: Loc[]; selected: string; onSelect: (l: any) => void;
+export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleActive }: {
+  lang: Lang; phase: string; locations: Loc[]; selected: string; onSelect: (l: any) => void; simpleActive?: string;
 }) {
-  const connected = phase === "connected";
+  const connected = phase === "connected" || Boolean(simpleActive);
   const [before, setBefore] = useState<IpInfo | null>(() => loadInfo("wicked.ipBefore"));
   const [after, setAfter] = useState<IpInfo | null>(() => loadInfo("wicked.ipAfter"));
   const [auto, setAuto] = useState(() => localStorage.getItem("wicked.ipAutoCheck") === "1"); // OFF by default
@@ -54,6 +54,14 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect }: {
     prevPhase.current = phase;
   }, [phase, auto, check]);
 
+  // Mullvad-style: zoom into the exit pin on connect, back out on disconnect.
+  useEffect(() => { setZoom(connected ? 3 : 1); }, [connected]);
+  useEffect(() => {
+    const onIp = () => { setBefore(loadInfo("wicked.ipBefore")); setAfter(loadInfo("wicked.ipAfter")); setZoom(3); };
+    window.addEventListener("wicked-ip", onIp);
+    return () => window.removeEventListener("wicked-ip", onIp);
+  }, []);
+
   const verdict = ipHideVerdict(before, after, connected);
   const picked = locations.find(l => `${l.city}, ${l.country}` === selected) ?? null;
   const match = locationMatch(after, picked);
@@ -76,7 +84,7 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect }: {
       <h2><MapPin size={17}/> {t7(lang, "title")}</h2>
       <p>{connected ? "Connected — pin shows where your exit IP is located." : "Not connected — pin shows your real IP location. Connect, then check again to see it move."}</p></div>
       <span className="data-tag">{after ? `EXIT: ${after.city.toUpperCase()}, ${after.countryCode}` : "NOT CHECKED"}</span></div>
-      {(() => { const focus = aPin ?? bPin ?? pPin ?? { x: 50, y: 25 };
+      {(() => { const focus = (connected ? aPin ?? pPin : bPin ?? aPin) ?? pPin ?? { x: 50, y: 25 };
         const w = 100 / zoom, h = 50 / zoom;
         const vx = Math.max(0, Math.min(100 - w, focus.x - w / 2));
         const vy = Math.max(0, Math.min(50 - h, focus.y - h / 2));
@@ -105,9 +113,12 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect }: {
           {bPin && <g><circle cx={bPin.x} cy={bPin.y} r="1.15" fill="#8b949e" stroke="#fff" strokeWidth=".25"/>
             <text x={bPin.x + 1.7} y={bPin.y + .8} fontSize="2.3" fill="#fff">{before!.city} ({lang === "es" ? "real" : "real"})</text></g>}
           {aPin && after!.ip !== before?.ip && <g>
-            <circle cx={aPin.x} cy={aPin.y} r="1.9" fill="#3fb950" opacity=".35"/>
+            <circle cx={aPin.x} cy={aPin.y} r="1.9" fill="#3fb950" opacity=".35">
+              <animate attributeName="r" values="1.4;2.6;1.4" dur="2s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values=".45;.12;.45" dur="2s" repeatCount="indefinite"/></circle>
             <circle cx={aPin.x} cy={aPin.y} r="1.15" fill="#3fb950" stroke="#fff" strokeWidth=".25"/>
-            <text x={aPin.x + 1.7} y={aPin.y + .8} fontSize="2.3" fill="#fff">{after!.city} ({lang === "es" ? "salida" : "exit"})</text></g>}
+            <text x={aPin.x + 1.7} y={aPin.y + .8} fontSize="2.3" fontWeight="700" fill="#fff"
+              stroke="#062b12" strokeWidth=".35" paintOrder="stroke">{after!.city}, {after!.country} ({lang === "es" ? "salida" : "exit"})</text></g>}
         </svg>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}>
           <button className="outline" style={{ width: "auto", marginTop: 0 }} aria-label="Zoom map in"

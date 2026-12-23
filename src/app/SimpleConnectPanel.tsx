@@ -40,6 +40,9 @@ export function SimpleConnectPanel({ lang, onConnected }: {
       if (i < 4) await new Promise(r => setTimeout(r, 2000));
     }
     if (!after) { setMsg(ts(lang, "ipUnknown")); return; }
+    try { if (before) localStorage.setItem("wicked.ipBefore", JSON.stringify(before));
+      localStorage.setItem("wicked.ipAfter", JSON.stringify(after));
+      window.dispatchEvent(new CustomEvent("wicked-ip")); } catch { /* map just stays */ }
     const v = tunnelHealth({ beforeIp: before?.ip ?? null, afterIp: after.ip, afterCountry: after.country });
     setMsg(v.verdict === "protected" ? `${ts(lang, "ipMoved")} ${after.ip} (${after.city}, ${after.country})`
       : `${ts(lang, "ipSame")} ${after.ip} (${after.city}, ${after.country})`);
@@ -114,7 +117,7 @@ export function SimpleConnectPanel({ lang, onConnected }: {
   });
 
   const btn = { fontSize: 15, padding: "12px 16px", width: "100%", textAlign: "left" as const };
-  return <div className="free-connect" role="region" aria-label={ts(lang, "title")}>
+  return <div id="simple-connect-panel" className="free-connect" role="region" aria-label={ts(lang, "title")}>
     <b style={{ fontSize: 17 }}>{ts(lang, "title")}</b>
     <small>{ts(lang, "note")}</small>
     {step && <small role="status">⏳ {step}</small>}
