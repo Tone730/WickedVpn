@@ -57,10 +57,10 @@ export function createAccount(store, rand, body = {}) {
   while (store.accounts.has(hashAccount(number))) number = generateAccountNumber(rand);
   // createdAt rounded to the UTC day: no per-user connection/signup timeline.
   const day = Math.floor(Date.now()/864e5)*864e5;
-  store.accounts.set(hashAccount(number), { createdAt: day, plan: "none", devices: 0, status: "pending", planExpiresAt: null, trialPlan: null, trialEndsAt: null, note: "" });
+  store.accounts.set(hashAccount(number), { createdAt: day, plan: "none", devices: 0, status: body.autoTrial ? "active" : "pending", planExpiresAt: null, trialPlan: body.autoTrial ? "pro" : null, trialEndsAt: body.autoTrial ? Date.now() + 7*864e5 : null, note: body.autoTrial ? "auto-trial" : "" });
   store.created++;
   return { accountNumber: formatAccount(number),
-    note: "Save this number — it is your only login. It cannot be recovered." };
+    note: "Save this number — it is your only login. 7-day Pro trial active, connect right away." };
 }
 export function verifyAccount(store, number) {
   if (!validAccountNumber(number)) return { ok: false, error: "Account number must be 16 digits." };
