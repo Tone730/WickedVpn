@@ -83,7 +83,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.7.3",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.7.4",
     accounts: store.accounts.size, directorySample: !(store.servers??[]).some(x=>x.enabled&&x.host&&x.wgPublicKey),
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }

@@ -4,6 +4,7 @@ import type { Lang } from "../lib/enhance2";
 import { LOCATION_COORDS } from "../lib/enhance3";
 import { LAND_PATHS, projectMap, mapArc } from "../lib/worldmap";
 import { FREE_LOCATIONS, FREE_LOCATION_PROVIDERS, FREE_LOCATION_NOTE, NO_PIN_FREE, locationsByProvider, type FreeLocation } from "../lib/freelocations";
+import { easeZoom, motionEnabled } from "../lib/vfx";
 import { IP_LOOKUP_ENDPOINTS, IP_LOOKUP_PRIVACY_NOTE, parseIpLookup, pinFor,
   ipHideVerdict, locationMatch, privacyVerdict, fastestServer, speedTuning,
   EXTRA_METHODS, parseProxyUri, t7, type IpInfo } from "../lib/ipmap";
@@ -24,6 +25,19 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
   const [msg, setMsg] = useState("");
   const [uri, setUri] = useState("");
   const [zoom, setZoom] = useState(1);
+  const [zoomTarget, setZoomTarget] = useState(1);
+  const zoomRef = useRef(1);
+  const animateZoom = useCallback((to: number) => {
+    setZoomTarget(to);
+    const reduced = !motionEnabled(document.documentElement.dataset.motion !== "off",
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if (reduced) { zoomRef.current = to; setZoom(to); return; }
+    const from = zoomRef.current, start = performance.now();
+    const tick = (now: number) => { const t = (now - start) / 650;
+      const v = easeZoom(from, to, t); zoomRef.current = v; setZoom(v);
+      if (t < 1) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }, []);
   const [provider, setProvider] = useState("all");
   const [pickedFree, setPickedFree] = useState<FreeLocation | null>(null); // 1 = whole world, offline landmass map (no tiles)
   const prevPhase = useRef(phase);
@@ -55,12 +69,12 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
   }, [phase, auto, check]);
 
   // Mullvad-style: zoom into the exit pin on connect, back out on disconnect.
-  useEffect(() => { setZoom(connected ? 3 : 1); }, [connected]);
+  useEffect(() => { animateZoom(connected ? 3 : 1); }, [connected, animateZoom]);
   useEffect(() => {
-    const onIp = () => { setBefore(loadInfo("wicked.ipBefore")); setAfter(loadInfo("wicked.ipAfter")); setZoom(3); };
+    const onIp = () => { setBefore(loadInfo("wicked.ipBefore")); setAfter(loadInfo("wicked.ipAfter")); animateZoom(3); };
     window.addEventListener("wicked-ip", onIp);
     return () => window.removeEventListener("wicked-ip", onIp);
-  }, []);
+  }, [animateZoom]);
 
   const verdict = ipHideVerdict(before, after, connected);
   const picked = locations.find(l => `${l.city}, ${l.country}` === selected) ?? null;
@@ -99,15 +113,18 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
             .map(c => <text key={c.id} x={c.labelX} y={c.labelY} fontSize="2.1" textAnchor="middle"
               fill="rgba(255,255,255,.75)" style={{ pointerEvents: "none" }}>{lang === "es" ? c.labelEs : c.label}</text>)}
           {locations.filter(l => LOCATION_COORDS[l.id]).map(l => { const c = LOCATION_COORDS[l.id]; const p = projectMap(c.lat, c.lon);
-            return <circle key={l.id} cx={p.x} cy={p.y} r=".75" fill={l.sample ? "none" : "#58a6ff"}
+            return <circle key={l.id} className="map-pin" cx={p.x} cy={p.y} r=".75" fill={l.sample ? "none" : "#58a6ff"}
               stroke={l.sample ? "#d29922" : "#58a6ff"} strokeWidth=".3" style={{ cursor: "pointer" }}
+              tabIndex={0} role="button" aria-label={`${l.city}, ${l.country}${l.sample ? " (sample)" : ""}`}
+              onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(l); } }}
               onClick={() => onSelect(l)}><title>{l.city}, {l.country}{l.sample ? " (sample — cannot tunnel)" : " (real)"} — click to select</title></circle>; })}
           {!simple && locationsByProvider(provider).map(l => { const p = projectMap(l.lat, l.lon);
             return <circle key={l.id} cx={p.x} cy={p.y} r=".85" fill="#f778ba" stroke="#fff" strokeWidth=".22"
               style={{ cursor: "pointer" }} onClick={() => setPickedFree(l)}>
               <title>{l.provider} — {l.city}, {l.country} (provider free location, not Wicked) — click</title></circle>; })}
-          {bPin && aPin && before!.ip !== after!.ip &&
-            <path d={mapArc(bPin, aPin)} fill="none" stroke="#3fb950" strokeWidth=".45" strokeDasharray="1.4 1"/>}
+          {bPin && aPin && before!.ip !== after!.ip && <>
+            <path d={mapArc(bPin, aPin)} fill="none" stroke="#3fb950" strokeWidth="1.1" opacity=".22" style={{pointerEvents:"none"}}/>
+            <path className="map-arc" d={mapArc(bPin, aPin)} fill="none" stroke="#57e389" strokeWidth=".45" strokeDasharray="1.4 1" style={{pointerEvents:"none"}}/></>}
           {pPin && <circle cx={pPin.x} cy={pPin.y} r="1.6" fill="none" stroke="#d29922" strokeWidth=".45">
             <title>Selected: {picked!.city}, {picked!.country}</title></circle>}
           {bPin && <g><circle cx={bPin.x} cy={bPin.y} r="1.15" fill="#8b949e" stroke="#fff" strokeWidth=".25"/>
@@ -116,17 +133,18 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
             <circle cx={aPin.x} cy={aPin.y} r="1.9" fill="#3fb950" opacity=".35">
               <animate attributeName="r" values="1.4;2.6;1.4" dur="2s" repeatCount="indefinite"/>
               <animate attributeName="opacity" values=".45;.12;.45" dur="2s" repeatCount="indefinite"/></circle>
+            <circle className="map-pulse-ring" cx={aPin.x} cy={aPin.y} r="1.15" fill="none" stroke="#57e389" strokeWidth=".3" style={{pointerEvents:"none"}}/>
             <circle cx={aPin.x} cy={aPin.y} r="1.15" fill="#3fb950" stroke="#fff" strokeWidth=".25"/>
             <text x={aPin.x + 1.7} y={aPin.y + .8} fontSize="2.3" fontWeight="700" fill="#fff"
               stroke="#062b12" strokeWidth=".35" paintOrder="stroke">{after!.city}, {after!.country} ({lang === "es" ? "salida" : "exit"})</text></g>}
         </svg>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}>
           <button className="outline" style={{ width: "auto", marginTop: 0 }} aria-label="Zoom map in"
-            onClick={() => setZoom(z => Math.min(4, z * 2))}>＋</button>
+            onClick={() => animateZoom(Math.min(4, zoomTarget * 2))}>＋</button>
           <button className="outline" style={{ width: "auto", marginTop: 0 }} aria-label="Zoom map out"
-            onClick={() => setZoom(z => Math.max(1, z / 2))}>－</button>
+            onClick={() => animateZoom(Math.max(1, zoomTarget / 2))}>－</button>
           <button className="outline" style={{ width: "auto", marginTop: 0 }}
-            onClick={() => setZoom(1)}>{lang === "es" ? "Mundo entero" : "Whole world"}</button>
+            onClick={() => animateZoom(1)}>{lang === "es" ? "Mundo entero" : "Whole world"}</button>
           <small>{lang === "es"
             ? "Mapa offline (sin mosaicos). ○ muestra = no conecta · ● real · gris = tu IP real · verde = salida"
             : "Offline map (no tiles, no tile-server leak). ○ sample = cannot tunnel · ● real · gray = your real IP · green = exit"}</small>

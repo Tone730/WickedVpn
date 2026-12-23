@@ -1,7 +1,7 @@
 {
   "name": "wicked-vpn",
   "private": true,
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "WICKED VPN - secure WireGuard VPN client (development build)",
   "author": "Tone730",
   "type": "module",
