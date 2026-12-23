@@ -16,6 +16,7 @@ process.on("unhandledRejection", err => { crashLog("unhandledRejection", err); }
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { MAX_FRAME, encodeFrame, decodeFrame } = require("./service-protocol.cjs");
+const warpCore = require("./warp-core.cjs");
 
 const PIPE_PATH = "\\\\.\\pipe\\WickedVpn.Control.v1";
 const isDev = !app.isPackaged;
@@ -115,6 +116,54 @@ ipcMain.handle("wicked:connect-wireguard", async (event, config, enableKillSwitc
     return { success: false, command: "connect-wireguard",
       errorCode: String(e && e.message || "SERVICE_UNAVAILABLE"),
       detail: "Wicked service did not answer — nothing is connected. Reopen the app and retry." };
+  }
+});
+// v0.8 one-tap keyless Cloudflare WARP: generate a personal WireGuard profile
+// (no account, no card — the device self-registers) and connect it through the
+// proven connect-wireguard path. Personal own-use only, never a Wicked location.
+function warpWgKeypair() {
+  const crypto = require("node:crypto");
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("x25519");
+  return {
+    publicKeyB64: warpCore.rawKeyB64(publicKey.export({ type: "spki", format: "der" })),
+    privateKeyB64: warpCore.rawKeyB64(privateKey.export({ type: "pkcs8", format: "der" })),
+  };
+}
+function httpsPostJson(url, headers, body, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const https = require("node:https");
+    let settled = false;
+    const done = (err, val) => { if (settled) return; settled = true; err ? reject(err) : resolve(val); };
+    let req;
+    try {
+      // Cloudflare's WARP API requires TLS 1.2 and rejects TLS 1.3 (Node's
+      // default), so pin the version. HTTP/1.1 is Node's default here.
+      req = https.request(url, { method: "POST", headers, minVersion: "TLSv1.2", maxVersion: "TLSv1.2" }, res => {
+        if (res.statusCode < 200 || res.statusCode >= 300) { res.resume(); done(new Error("WARP_HTTP_" + res.statusCode)); return; }
+        let data = ""; let len = 0;
+        res.setEncoding("utf8");
+        res.on("data", c => { len += c.length; if (len > 262144) { res.destroy(); done(new Error("WARP_RESP_TOO_BIG")); return; } data += c; });
+        res.on("end", () => { try { done(null, JSON.parse(data)); } catch { done(new Error("WARP_BAD_JSON")); } });
+      });
+    } catch { done(new Error("WARP_REQUEST_FAILED")); return; }
+    req.setTimeout(timeoutMs, () => { req.destroy(); done(new Error("WARP_TIMEOUT")); });
+    req.on("error", () => done(new Error("WARP_UNREACHABLE")));
+    req.end(body);
+  });
+}
+ipcMain.handle("wicked:warp-wg-connect", async (event, killSwitch) => {
+  assertTrustedFrame(event);
+  try {
+    const { publicKeyB64, privateKeyB64 } = warpWgKeypair();
+    const reg = await httpsPostJson(warpCore.REG_URL, warpCore.warpRegHeaders(),
+      warpCore.warpRegBody(publicKeyB64, new Date().toISOString()), 15000);
+    const p = warpCore.parseWarpReg(reg);
+    const config = warpCore.assembleWarpConfig({ privateKeyB64, v4: p.v4, v6: p.v6, peerPublicKey: p.peerPublicKey, endpoint: p.endpoint });
+    return await requestService({ command: "connect-wireguard", profileId: "own-tunnel", wireGuardConfig: config, enableKillSwitch: killSwitch === true }, 60000);
+  } catch (e) {
+    return { success: false, command: "warp-wg-connect",
+      errorCode: String(e && e.message || "WARP_SETUP_FAILED"),
+      detail: "Couldn't set up a keyless WARP tunnel just now — nothing is connected. Try again, or use the official WARP app." };
   }
 });
 ipcMain.handle("wicked:home-start", async (event, serverConf) => {

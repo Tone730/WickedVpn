@@ -24,6 +24,9 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   torStatus: () => ipcRenderer.invoke("wicked:tor-status"),
   warpConnect: () => ipcRenderer.invoke("wicked:warp-connect"),
   warpDisconnect: () => ipcRenderer.invoke("wicked:warp-disconnect"),
+  // v0.8 one-tap keyless WARP: main process generates a personal WARP
+  // WireGuard profile (no account) and connects it via the service.
+  warpWgConnect: (killSwitch) => ipcRenderer.invoke("wicked:warp-wg-connect", killSwitch === true),
   torStartBridges: (bridges) => ipcRenderer.invoke("wicked:tor-start-bridges", String(bridges ?? "")),
   appsDetect: () => ipcRenderer.invoke("wicked:apps-detect"),
   enginesStatus: () => ipcRenderer.invoke("wicked:engines-status"),
