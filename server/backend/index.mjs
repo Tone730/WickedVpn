@@ -1,7 +1,8 @@
 // Zero-dependency HTTP server. DATA_FILE=/path/data.json persists grants across restarts.
 import { createServer } from "node:http";
+import { loadavg, cpus, totalmem, freemem, uptime } from "node:os";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
-import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup, verifyStripeWebhook, verifyPayPalWebhook, handlePaymentEvent, adminPayments, reportServerHealth, adminHealth, pickServer, createTicket, userTickets, replyTicket, adminTickets, adminTicketAction, requestConnection, userPortForward, releasePortForward, portForwardSyncPlan, adminPortForwards, hashAccount, transparencyReport, warrantCanary, recordLegalRequest, rejectPersonalFields, adminCreateDedicatedToken, redeemDedicatedToken, adminDedicated, registerEnvServer } from "./core.mjs";
+import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup, verifyStripeWebhook, verifyPayPalWebhook, handlePaymentEvent, adminPayments, reportServerHealth, adminHealth, pickServer, createTicket, userTickets, replyTicket, adminTickets, adminTicketAction, requestConnection, userPortForward, releasePortForward, portForwardSyncPlan, adminPortForwards, hashAccount, transparencyReport, warrantCanary, recordLegalRequest, rejectPersonalFields, adminCreateDedicatedToken, redeemDedicatedToken, adminDedicated, registerEnvServer, serverLoad, parseProcNetDev } from "./core.mjs";
 import { sendSmtp } from "./smtp.mjs";
 import { requiresAdminTotp } from "./security.mjs";
 let store = createStore();
@@ -67,6 +68,24 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { "content-type": "application/octet-stream", "content-length": bytes,
       "cache-control": "no-store", "access-control-allow-origin": "*" });
     return res.end(buf);
+  }
+  if (req.method === "GET" && url.pathname === "/ping") {
+    res.writeHead(200, { "content-type":"application/json", "cache-control":"no-store", "access-control-allow-origin":"*" });
+    return res.end(JSON.stringify({ ok:true, serverTime:Date.now() }));
+  }
+  if (req.method === "GET" && url.pathname === "/server/load") {
+    let net = { netRxBytes:null, netTxBytes:null };
+    try { net = parseProcNetDev(readFileSync("/proc/net/dev","utf8")); } catch { /* non-Linux dev box */ }
+    return send(res,200,serverLoad(store,{ load1:loadavg()[0], cpus:cpus().length,
+      memTotal:totalmem(), memFree:freemem(), uptimeSec:uptime(), ...net }));
+  }
+  if (req.method === "POST" && url.pathname === "/speedtest/upload") {
+    // Real upload test: count + discard, hard cap, nothing stored.
+    let bytes=0, over=false;
+    req.on("data",c=>{ bytes+=c.length; if(bytes>5_000_000){ over=true; req.destroy(); } });
+    req.on("end",()=>{ if(!over) send(res,200,{ ok:true, bytes }); });
+    req.on("error",()=>{ if(over && !res.headersSent) send(res,413,{ ok:false, error:"Upload test capped at 5 MB." }); });
+    return;
   }
   if (req.method === "GET" && url.pathname === "/directory") return send(res,200,directoryOf(store));
   if (req.method === "GET" && url.pathname === "/directory/best") { const r=pickServer(store,{country:url.searchParams.get("country")||undefined,city:url.searchParams.get("city")||undefined,kind:url.searchParams.get("kind")||undefined,category:url.searchParams.get("category")||undefined}); return send(res,r.ok?200:404,r); }

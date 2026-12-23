@@ -4,7 +4,7 @@ import { APP_VERSION, WICKED_BACKEND, RELEASES_API, RELEASES_PAGE,
   mbps, speedVerdict, updateVerdict, killProofVerdict } from "../lib/round2";
 import type { Lang } from "../lib/enhance2";
 
-// v0.7.1: real tools, polished. Speed = real bytes from John's own server.
+// v0.7.2: real tools, polished. Speed = real bytes from John's own server.
 // Update = real GitHub release check. Kill proof = policy read-back + a
 // real blocked-fetch test. Admin = live backend health, honest.
 export function Round2Panel({ lang }: { lang: Lang }) {
