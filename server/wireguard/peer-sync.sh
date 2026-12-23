@@ -46,6 +46,5 @@ const plan = JSON.parse(process.env.PLAN);
       console.log("removed revoked peer");
     }
   }
-});
 NODE
 wg-quick save "$IFACE"
