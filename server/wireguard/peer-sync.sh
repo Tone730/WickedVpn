@@ -11,16 +11,15 @@ plan=$(curl -fsS --max-time 8 -X POST "$BACKEND/admin/peer-sync" \
   -H 'content-type: application/json' \
   -d "{\"serverId\":\"$SERVER_ID\"}")
 
-printf '%s' "$plan" | IFACE="$IFACE" node <<'NODE'
+PLAN="$plan" IFACE="$IFACE" node <<'NODE'
 const { execFileSync } = require("node:child_process");
-let raw = "";
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", chunk => raw += chunk);
-process.stdin.on("end", () => {
-  const plan = JSON.parse(raw);
+const plan = JSON.parse(process.env.PLAN);
   if (plan.ok !== true) throw new Error("backend returned an unsuccessful peer-sync plan");
   if (!Array.isArray(plan.keepPeers) || !Array.isArray(plan.remove))
     throw new Error("backend peer-sync plan has an invalid shape");
+  const iface = process.env.IFACE;
+  if (!/^[A-Za-z0-9_.:-]{1,15}$/.test(iface))
+    throw new Error("invalid WireGuard interface name");
   const keyOk = key => typeof key === "string" && /^[A-Za-z0-9+/]{43}=$/.test(key);
   const ipOk = value => {
     const match = /^10\.8\.0\.(\d{1,3})\/32$/.exec(value || "");
@@ -36,7 +35,6 @@ process.stdin.on("end", () => {
     if (!keyOk(peer.publicKey))
       throw new Error("invalid remove entry; refusing to change WireGuard");
   }
-  const iface = process.env.IFACE;
   const run = (...args) => execFileSync(args[0], args.slice(1), { stdio: "inherit" });
   for (const peer of plan.keepPeers) {
     if (peer.allowedIps) run("wg", "set", iface, "peer", peer.publicKey, "allowed-ips", peer.allowedIps);
