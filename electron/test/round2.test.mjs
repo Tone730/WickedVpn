@@ -43,3 +43,7 @@ test("backend entry parses (comment never swallows code)", async () => {
   const { execFileSync } = await import("node:child_process");
   execFileSync(process.execPath, ["--check", "server/backend/index.mjs"]);
 });
+test("first launch auto-provisions, customers zero steps",()=>{
+  assert.match(simple,/autoTrial: true/); assert.match(simple,/Creating your account/);
+  const core=readFileSync("server/backend/core.mjs","utf8");
+  assert.match(core,/body\.autoTrial \? "active" : "pending"/);});
