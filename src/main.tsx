@@ -1,6 +1,8 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./app/App";
+import "@fontsource-variable/space-grotesk";
+import "@fontsource-variable/inter";
 import "./styles/global.css";
 import { redactLog } from "./lib/enhance";
 
