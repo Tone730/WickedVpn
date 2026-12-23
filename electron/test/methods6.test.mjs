@@ -61,5 +61,5 @@ test("wiring: panel mounted + version 0.6.1", () => {
   const app = readFileSync(new URL("../../src/app/App.tsx", import.meta.url), "utf8");
   assert.ok(app.includes("Methods6Panel"));
   const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.version, "0.7.6");
+  assert.equal(pkg.version, "0.7.7");
 });

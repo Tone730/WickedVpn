@@ -35,7 +35,7 @@ public sealed class WireGuardTunnelEngine(
     public const string TunnelName = "WickedVPN";
     private const string TunnelServiceName = "WireGuardTunnel$" + TunnelName;
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan AdapterWaitTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan AdapterWaitTimeout = TimeSpan.FromSeconds(30);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _installedByUs;
@@ -134,6 +134,7 @@ public sealed class WireGuardTunnelEngine(
                 // the tunnel, then re-install with the verified adapter LUID.
                 // Any failure keeps the block policy in place: fail closed,
                 // never fall back to direct traffic.
+                EnsureWintunBesideWireGuard(wireGuardExe);
                 if (useKillSwitch)
                     await killSwitch.InstallAsync(
                         new KillSwitchPolicy(TunnelInterfaceLuid: null, gatewayEndpoints), cancellationToken, request.EnableKillSwitch);
@@ -147,7 +148,10 @@ public sealed class WireGuardTunnelEngine(
 
                 var luid = await WaitForTunnelLuidAsync(cancellationToken)
                     ?? throw new InvalidOperationException(
-                        "WireGuard tunnel adapter did not appear; refusing to report Connected.");
+                        "WireGuard tunnel adapter did not appear within 30s " +
+                        $"(tunnel service present: {TunnelServiceExists() == true}, " +
+                        $"wintun.dll beside wireguard.exe: {WintunBesideWireGuard(wireGuardExe)}). " +
+                        "Refusing to report Connected.");
                 if (useKillSwitch)
                 {
                     await killSwitch.InstallAsync(
@@ -339,6 +343,7 @@ public sealed class WireGuardTunnelEngine(
         {
             if (HomeServerRunning || TunnelServiceExists(HomeTunnelName) == true)
                 throw new InvalidOperationException("Home server is already running.");
+            EnsureWintunBesideWireGuard(wireGuardExe);
             var configPath = WriteConfigFile(serverConfig, HomeTunnelName);
             try
             {
@@ -478,6 +483,36 @@ public sealed class WireGuardTunnelEngine(
         // Fixed Program Files location only. Searching PATH from a SYSTEM
         // service would let a writable PATH entry substitute the binary.
         return FindBundledOrSystem("wireguard.exe");
+    }
+
+    private static bool WintunBesideWireGuard(string wireGuardExe) =>
+        File.Exists(Path.Combine(Path.GetDirectoryName(wireGuardExe)!, "wintun.dll"));
+
+    // v0.7.7 root-cause fix: CI bundles wintun.dll beside Wicked.Core.exe
+    // but wireguard.exe in a wireguard/ subfolder. The tunnel service runs
+    // wireguard.exe from that subfolder and loads wintun.dll from ITS OWN
+    // directory; without it the adapter is never created and connect died
+    // with "adapter did not appear" on John's PC. Copy our bundled,
+    // signature-verified wintun.dll beside wireguard.exe before install.
+    // A system WireGuard install already has its own copy (no-op there).
+    private static void EnsureWintunBesideWireGuard(string wireGuardExe)
+    {
+        if (!OperatingSystem.IsWindows() || WintunBesideWireGuard(wireGuardExe)) return;
+        var target = Path.Combine(Path.GetDirectoryName(wireGuardExe)!, "wintun.dll");
+        foreach (var candidate in new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "wintun.dll"),
+            Path.Combine(AppContext.BaseDirectory, "wintun", "wintun.dll"),
+            Path.Combine(AppContext.BaseDirectory, "..", "wintun", "wintun.dll"),
+        })
+        {
+            if (!File.Exists(candidate)) continue;
+            File.Copy(candidate, target, overwrite: false);
+            return;
+        }
+        throw new InvalidOperationException(
+            "wintun.dll was not found beside wireguard.exe or the Wicked service; " +
+            "the tunnel adapter cannot be created. Reinstall Wicked VPN.");
     }
 
     private static async Task<IReadOnlyList<GatewayEndpoint>> ResolveGatewayEndpointsAsync(

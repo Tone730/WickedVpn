@@ -1,4 +1,4 @@
-# Wicked VPN — Launch Checklist (audited v0.7.6)
+# Wicked VPN — Launch Checklist (audited v0.7.7)
 
 Goal: free first, prove it beats John's $5/mo Mullvad, then sell and
 reinvest sales into servers (and, if it takes off, upgrading the Muse

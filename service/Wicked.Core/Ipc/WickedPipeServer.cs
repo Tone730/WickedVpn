@@ -685,7 +685,7 @@ public sealed class WickedPipeServer(
                     else digits = SimpleTunnelVault.LoadAccount() ?? "";
                     if (digits.Length != 16)
                         throw new WickedProvisioner.ProvisionException("ACCOUNT_REQUIRED",
-                            "Enter your 16-digit Wicked account number once — after that CONNECT is automatic.");
+                            "No Wicked account on this PC yet — tap CONNECT and one is created automatically.");
                     var config = await WickedProvisioner.ProvisionConfigAsync(
                         digits, backendUrl, cancellationToken);
                     SimpleTunnelVault.Save("wireguard", config);
