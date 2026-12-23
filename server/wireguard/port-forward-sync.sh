@@ -10,8 +10,10 @@ WAN="${WAN:-$(ip -4 route show default 2>/dev/null | awk 'NR==1 {print $5}')}"
 plan=$(curl -fsS -X POST "$BACKEND/admin/peer-sync" -H "x-admin-token: $ADMIN_TOKEN" \
   -H 'content-type: application/json' -d "{\"serverId\":\"$SERVER_ID\"}")
 PLAN="$plan" IFACE="$IFACE" WAN="$WAN" python3 - <<'PY'
-import json, os, re, subprocess
+import ipaddress, json, os, re, subprocess
 plan = json.loads(os.environ["PLAN"]); iface = os.environ["IFACE"]; wan = os.environ["WAN"]
+if plan.get("ok") is not True:
+    raise SystemExit("backend returned an unsuccessful peer-sync plan")
 def run(cmd): 
     print("+", " ".join(cmd))
     subprocess.run(cmd, check=True)
@@ -28,8 +30,13 @@ for p in plan.get("keepPeers", []):
     allowed = p.get("allowedIps") or ""
     if not re.fullmatch(r"[A-Za-z0-9+/]{43}=", key):
         raise SystemExit("invalid public key in keepPeers; refusing to sync")
-    if allowed and not re.fullmatch(r"(?:\\d{1,3}\\.){3}\\d{1,3}/32", allowed):
-        raise SystemExit("invalid allowed IP in keepPeers; refusing to sync")
+    if allowed:
+        try:
+            parsed = ipaddress.IPv4Interface(allowed)
+            if parsed.network.prefixlen != 32 or str(parsed.ip) + "/32" != allowed:
+                raise ValueError("expected a canonical IPv4 /32")
+        except ValueError:
+            raise SystemExit("invalid allowed IP in keepPeers; refusing to sync")
     if allowed:
         run(["wg", "set", iface, "peer", key, "allowed-ips", allowed])
 
