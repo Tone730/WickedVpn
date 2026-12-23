@@ -92,6 +92,6 @@ test("catalog + pinned engines + CI/service wiring test-enforced", () => {
   const install = readFileSync(new URL("../../server/vpnhood/install.sh", import.meta.url), "utf8");
   assert.ok(install.includes("VpnHoodServer-linux.sh") && install.includes("vhserver gen"));
   const app = readFileSync(new URL("../../src/app/App.tsx", import.meta.url), "utf8");
-  assert.ok(app.includes("<Methods4Panel") && app.includes("0.7.1"));
-  assert.equal(JSON.parse(readFileSync("package.json", "utf8")).version, "0.7.1");
+  assert.ok(app.includes("<Methods4Panel") && app.includes("0.7.2"));
+  assert.equal(JSON.parse(readFileSync("package.json", "utf8")).version, "0.7.2");
 });

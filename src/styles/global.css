@@ -209,3 +209,26 @@ html[data-theme="light"] h1,html[data-theme="light"] h2,html[data-theme="light"]
 @media (prefers-reduced-motion:reduce){
  .module,.connect,.location,.privacy,.orb svg,.connectbtn:after{animation:none!important}
  .nav:hover{transform:none}}
+
+/* v0.7.2 speed panel — glass premium, decor never eats clicks */
+.speed-panel{position:relative;overflow:hidden}
+.speed-panel:before{content:'';position:absolute;inset:0;pointer-events:none!important;
+ background:radial-gradient(ellipse at 85% -30%,rgba(165,255,101,.14),transparent 55%)}
+.speed-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;position:relative;z-index:1}
+.speed-card{border:1px solid var(--line);border-radius:14px;padding:16px;
+ background:rgba(255,255,255,.04);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+ display:grid;gap:4px;animation:wicked-rise .45s cubic-bezier(.22,1,.36,1) both}
+.speed-card .speed-ic{color:var(--green)}
+.speed-card small{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.speed-card b{font-size:24px;letter-spacing:-.02em}
+.speed-card em{font-style:normal;font-size:12px;color:var(--muted)}
+.speed-meta{display:flex;flex-wrap:wrap;gap:8px 22px;margin:16px 2px 4px;font-size:13px;color:var(--muted);position:relative;z-index:1}
+.speed-meta span{display:inline-flex;align-items:center;gap:7px}
+.speed-warn{color:#e8b36a}
+.speed-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:14px;position:relative;z-index:2}
+.speed-actions .primary-action{margin-top:0}
+.speed-hist-head{display:flex;align-items:center;justify-content:space-between;margin:18px 2px 6px;font-size:14px}
+.speed-hist{display:flex;flex-wrap:wrap;gap:8px 22px;padding:10px 2px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+html[data-theme="light"] .speed-card{background:rgba(255,255,255,.65)}
+@media(max-width:900px){.speed-grid{grid-template-columns:1fr 1fr}}
+@media(prefers-reduced-motion:reduce){.speed-card{animation:none!important}}

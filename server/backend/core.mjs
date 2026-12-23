@@ -83,7 +83,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.7.1",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.7.2",
     accounts: store.accounts.size, directorySample: !(store.servers??[]).some(x=>x.enabled&&x.host&&x.wgPublicKey),
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -1299,7 +1299,7 @@ export const DATA_INVENTORY = [
 ];
 export function transparencyReport(store, now = Date.now()){
   pruneStore(store, now);
-  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.7.1",
+  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.7.2",
     claim:"No activity logs: no traffic, destinations, DNS queries, source IPs, or connection timestamps are collected. This is a design statement, not yet an independent audit.",
     audited:false, ramOnlyServers:"required for production servers (server/ram-only/check.sh); no production server exists yet",
     accounts:store.accounts.size, legalRequestsReceived:store.legalRequests?.length ?? 0,
@@ -1323,4 +1323,28 @@ export function recordLegalRequest(store, { kind = "request", outcome = "no-data
   const rec = { at: Math.floor(now/864e5)*864e5, kind:String(kind).slice(0,40), outcome:String(outcome).slice(0,40) };
   store.legalRequests.push(rec); logAdmin(store,"legal-request","-",rec.kind+":"+rec.outcome);
   return { ok:true, total:store.legalRequests.length, record:rec };
+}
+
+// --- v0.7.2 round-3: real server load for speed panel ---
+// snap comes from node:os + /proc/net/dev in index.mjs; pure + testable.
+export function serverLoad(store, snap = {}, now = Date.now()){
+  const cpus = Math.max(1, Number(snap.cpus) || 1);
+  const load1 = Math.max(0, Number(snap.load1) || 0);
+  const loadPct = Math.min(100, Math.round(load1 / cpus * 100));
+  const memTotal = Number(snap.memTotal) || 0, memFree = Number(snap.memFree) || 0;
+  const memPct = memTotal > 0 ? Math.round((1 - memFree / memTotal) * 100) : null;
+  return { ok:true, at:now, loadPct, load1:Math.round(load1*100)/100, cpus,
+    memPct, uptimeSec:Math.max(0, Math.round(Number(snap.uptimeSec)||0)),
+    peers:(store.peers??[]).length,
+    netRxBytes:Number(snap.netRxBytes)||null, netTxBytes:Number(snap.netTxBytes)||null };
+}
+export function parseProcNetDev(text){
+  // Sum non-loopback interfaces from /proc/net/dev.
+  let rx=0, tx=0, found=false;
+  for(const line of String(text||"").split("\n")){
+    const m=line.match(/^\s*([^:\s]+):\s*(.*)$/); if(!m || m[1]==="lo") continue;
+    const f=m[2].trim().split(/\s+/).map(Number);
+    if(f.length>=9 && Number.isFinite(f[0]) && Number.isFinite(f[8])){ rx+=f[0]; tx+=f[8]; found=true; }
+  }
+  return found ? { netRxBytes:rx, netTxBytes:tx } : { netRxBytes:null, netTxBytes:null };
 }
