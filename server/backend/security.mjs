@@ -10,3 +10,8 @@ export function isLocalPeerSyncRequest(req) {
   const path = String(req.url ?? "").split("?", 1)[0];
   return path === "/admin/peer-sync" && isLoopbackAddress(req.socket?.remoteAddress);
 }
+
+export function requiresAdminTotp(req, write, hasValidAdminToken) {
+  if (!write) return false;
+  return !(hasValidAdminToken && isLocalPeerSyncRequest(req));
+}
