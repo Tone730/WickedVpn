@@ -34,7 +34,7 @@ async function adminGate(req,res,write,superOnly=false){
   const role = adminRole(process.env, req.headers["x-admin-token"]) || await oidcRole(req);
   if(superOnly && role !== "super"){ send(res,403,{ok:false,error:"Super admin only."}); return null; }
   if(!role || !roleCan(role,write)){ if(!role) recordSecurityEvent(store,{kind:"admin-login-fail",ip:req.socket.remoteAddress,detail:req.url}); save(); send(res,401,{ok:false,error:role?"Viewer role is read-only.":"Admin disabled or bad token."}); return null; }
-  if(write && !totpValid(process.env.ADMIN_TOTP_SECRET, req.headers["x-admin-otp"])){
+  if(write && !(isLocalPeerSyncRequest(req) && adminRole(process.env, req.headers["x-admin-token"])) && !totpValid(process.env.ADMIN_TOTP_SECRET, req.headers["x-admin-otp"])){
     recordSecurityEvent(store,{kind:"admin-login-fail",ip:req.socket.remoteAddress,detail:"2fa"}); save(); send(res,401,{ok:false,error:"Admin 2FA code required/invalid (x-admin-otp)."}); return null; }
   return role;
 }
