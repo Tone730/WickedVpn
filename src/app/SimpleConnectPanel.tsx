@@ -56,14 +56,14 @@ export function SimpleConnectPanel({ lang, onConnected, killOptIn }: {
     setBusy(true); setMsg(""); setFailed(false);
     try {
       const r = await fetch(`${WICKED_BACKEND}/account`, { method: "POST",
-        headers: { "content-type": "application/json" }, body: "{}",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ autoTrial: true }),
         signal: AbortSignal.timeout(10000) });
       const v = validNewAccount(await r.json().catch(() => null));
       if (!r.ok || !v.ok) throw Object.assign(new Error("create"), { code: "BACKEND_UNREACHABLE" });
       setAccount(v.number);
       setMsg(lang === "es"
-        ? `Tu número de cuenta (guárdalo, se muestra una vez): ${formatAccount(v.number)} — necesita aprobación/plan, luego CONECTAR.`
-        : `Your account number (save it, shown once): ${formatAccount(v.number)} — needs approval/plan, then CONNECT.`);
+        ? `Tu número de cuenta (guárdalo, se muestra una vez): ${formatAccount(v.number)} — prueba activa — toca CONECTAR.`
+        : `Your account number (save it, shown once): ${formatAccount(v.number)} — trial active — tap CONNECT.`);
     } catch (e: any) { setMsg(recoveryAction(e?.code, lang === "es")); setFailed(true); }
     finally { setBusy(false); }
   };
@@ -73,7 +73,19 @@ export function SimpleConnectPanel({ lang, onConnected, killOptIn }: {
       if (!d()?.provisionConnect) throw Object.assign(new Error("bridge"), { code: "SERVICE_UNAVAILABLE" });
       const before = await lookupIp();
       setStep(ts(lang, "stepConnect"));
-      const acct = account.replace(/\D/g, "");
+      let acct = account.replace(/\D/g, "");
+      if (!acct && !accountSaved) {
+        // First launch: auto-provision anonymous account, zero steps.
+        setStep(lang === "es" ? "Creando tu cuenta…" : "Creating your account…");
+        const cr = await fetch(`${WICKED_BACKEND}/account`, { method: "POST",
+          headers: { "content-type": "application/json" }, body: JSON.stringify({ autoTrial: true }),
+          signal: AbortSignal.timeout(10000) });
+        const v = validNewAccount(await cr.json().catch(() => null));
+        if (!cr.ok || !v.ok) throw Object.assign(new Error("create"), { code: "BACKEND_UNREACHABLE" });
+        acct = v.number;
+        setMsg(lang === "es" ? `Cuenta creada: ${formatAccount(acct)} — guárdala.`
+                             : `Account created: ${formatAccount(acct)} — save it.`);
+      }
       const r = await d().provisionConnect(acct, "", killOptIn === true);
       if (r && r.success === false) throw Object.assign(new Error(r.errorCode || "failed"),
         { code: r.errorCode, plain: r.detail ? `${plainError(r.errorCode, lang)} (${r.detail})` : undefined });
