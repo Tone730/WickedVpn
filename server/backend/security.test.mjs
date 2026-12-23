@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isLoopbackAddress, isLocalPeerSyncRequest } from "./security.mjs";
+import { isLoopbackAddress, isLocalPeerSyncRequest, requiresAdminTotp } from "./security.mjs";
 
 test("recognizes IPv4, IPv6, and IPv4-mapped loopback addresses", () => {
   for (const address of ["127.0.0.1", "::1", "::ffff:127.0.0.1", "::ffff:127.42.0.9", "::1%lo0"]) {
@@ -21,4 +21,13 @@ test("limits the exception to local POST /admin/peer-sync", () => {
   assert.equal(isLocalPeerSyncRequest(request("POST", "/admin/peer-sync", "74.208.225.26")), false);
   assert.equal(isLocalPeerSyncRequest(request("GET", "/admin/peer-sync", "127.0.0.1")), false);
   assert.equal(isLocalPeerSyncRequest(request("POST", "/admin/plan", "127.0.0.1")), false);
+});
+
+test("skips TOTP only for loopback peer-sync with a valid admin token", () => {
+  const request = (method, url, remoteAddress) => ({ method, url, socket: { remoteAddress } });
+  assert.equal(requiresAdminTotp(request("POST", "/admin/peer-sync", "127.0.0.1"), true, true), false);
+  assert.equal(requiresAdminTotp(request("POST", "/admin/peer-sync", "127.0.0.1"), true, false), true);
+  assert.equal(requiresAdminTotp(request("POST", "/admin/peer-sync", "74.208.225.26"), true, true), true);
+  assert.equal(requiresAdminTotp(request("POST", "/admin/plan", "127.0.0.1"), true, true), true);
+  assert.equal(requiresAdminTotp(request("GET", "/admin/peer-sync", "127.0.0.1"), false, true), false);
 });
