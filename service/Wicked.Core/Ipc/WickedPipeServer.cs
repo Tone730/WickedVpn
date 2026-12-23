@@ -626,7 +626,7 @@ public sealed class WickedPipeServer(
                         detail = kind;
                     }
                     else detail = "invalid";
-                    // v0.6.0: never false-success. Poll non-engine kinds
+                    // v0.6.1: never false-success. Poll non-engine kinds
                     // until ready/connected or a terminal state.
                     for (var i = 0; i < 30 && detail is "starting" or "connecting" or "unknown"; i++)
                     {
@@ -654,7 +654,7 @@ public sealed class WickedPipeServer(
                 }
                 break;
             case "simple-disconnect":
-                // v0.6.0: stop non-engine kinds too (Tor/proxy/WARP/OpenVPN/
+                // v0.6.1: stop non-engine kinds too (Tor/proxy/WARP/OpenVPN/
                 // Amnezia) so CONNECT always has a real stop path.
                 try {
                     externalLayers.StopTor(); externalLayers.StopOpenVpn();

@@ -1,4 +1,4 @@
-const MAX_FRAME = 64 * 1024; // v0.6.0: OpenVPN configs >16K must save
+const MAX_FRAME = 64 * 1024; // v0.6.1: OpenVPN configs >16K must save
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
 function encodeFrame(value) {

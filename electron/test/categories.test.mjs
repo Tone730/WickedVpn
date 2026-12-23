@@ -67,5 +67,5 @@ test("backend: category pick + token dedicated IP lifecycle", () => {
   const restored = deserializeStore(serializeStore(store));
   assert.equal(adminDedicated(restored).assigned.length, 1); // survives restart
   const app = readFileSync(new URL("../../src/app/App.tsx", import.meta.url), "utf8");
-  assert.ok(app.includes("<CategoriesPanel") && app.includes("0.6.0"));
+  assert.ok(app.includes("<CategoriesPanel") && app.includes("0.6.1"));
 });

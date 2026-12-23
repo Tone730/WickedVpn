@@ -1,4 +1,4 @@
-# Simple Connect (v0.6.0, plain language)
+# Simple Connect (v0.6.1, plain language)
 
 John: "you should of routed all of this through the automatic connect
 button so it can be easy for people to use."
@@ -42,5 +42,5 @@ provisioning. No secrets in browser storage, never logged/echoed.
   → approve UAC → Connected → IP pin moves (import/away device).
   Keep Mullvad until then.
 
-## v0.6.0 audit fixes
+## v0.6.1 audit fixes
 Consent prompt for VpnHood auto-connect, success only on ready/connected (polled), simple disconnect stops Tor/proxy/WARP/OpenVPN/Amnezia, UAC path quoting + tree-kill on timeout, 64K IPC frame so large OpenVPN configs save (failure shown), IP check timeout+retry, stale saved-kind cleared, corrupt vault = no tunnel, proxy kind allowlist.

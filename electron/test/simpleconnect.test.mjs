@@ -38,7 +38,7 @@ test("simple connect wiring: button, sheet, IPC, vault, bundled scripts", () => 
   const vault = read("service/Wicked.Core/Engine/SimpleTunnelVault.cs");
   assert.ok(vault.includes("ProtectedData.Protect") && vault.includes("BuiltinAdministratorsSid"));
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "0.6.0");
+  assert.equal(pkg.version, "0.6.1");
   const res = JSON.stringify(pkg.build.extraResources);
   assert.ok(res.includes("Setup-WickedHomeServer.ps1") && res.includes("Setup-VpnHoodServer.ps1"),
     "home scripts bundled in installer");
@@ -46,7 +46,7 @@ test("simple connect wiring: button, sheet, IPC, vault, bundled scripts", () => 
   assert.ok(read("server/vpnhood/Setup-VpnHoodServer.ps1").includes("vpnhood-access-key.txt"));
 });
 
-test("v0.6.0 audit fixes: consent, allowlist, disconnect, UAC, save, IP, stale, vault", () => {
+test("v0.6.1 audit fixes: consent, allowlist, disconnect, UAC, save, IP, stale, vault", () => {
   const app = read("src/app/App.tsx");
   assert.ok(!app.includes("simpleConnect(true)"), "no hard-coded consent");
   assert.ok(app.includes("autoConsent") && app.includes("simpleDisconnect"));
@@ -65,5 +65,28 @@ test("v0.6.0 audit fixes: consent, allowlist, disconnect, UAC, save, IP, stale, 
   assert.ok(panel.includes("AbortSignal.timeout(4000)"), "IP lookup timeout");
   assert.ok(panel.includes("saveFailed"), "save failure shown");
   assert.ok(panel.includes("needBridge"), "bridge checked");
-  assert.equal(JSON.parse(read("package.json")).version, "0.6.0");
+  assert.equal(JSON.parse(read("package.json")).version, "0.6.1");
+});
+
+test("v0.6.1 CONNECT button clickable: glow overlay cannot swallow clicks", () => {
+  const css = read("src/styles/global.css");
+  // Root cause of John's dead CONNECT: .connect:before glow (340x240 at
+  // top:90px) painted over the static button and ate every click.
+  assert.ok(/\.connect:before\{[^}]*pointer-events:none/.test(css), "glow click-through");
+  assert.ok(/\.connectbtn\{[^}]*position:relative[^}]*z-index:2/.test(css), "button above glow");
+  const app = read("src/app/App.tsx");
+  assert.ok(app.includes("setShowFree(true)"), "choose always opens sheet, never toggles shut");
+  assert.ok(!app.includes("setShowFree(v=>!v)"), "no toggle-close on CONNECT");
+  assert.ok(app.includes("simple-connect-panel"), "sheet scrolled into view");
+  assert.ok(read("src/app/SimpleConnectPanel.tsx").includes('id="simple-connect-panel"'));
+});
+
+test("v0.6.1 map zooms to exit pin on connect, out on disconnect", () => {
+  const map = read("src/app/IpMapPanel.tsx");
+  assert.ok(map.includes("setZoom(connected ? 3 : 1)"), "auto zoom in/out");
+  assert.ok(map.includes("simpleActive"), "simple connect counts as connected");
+  assert.ok(map.includes('addEventListener("wicked-ip"'), "map refreshes after IP check");
+  assert.ok(map.includes("paintOrder"), "readable pin label halo");
+  assert.ok(read("src/app/SimpleConnectPanel.tsx").includes('CustomEvent("wicked-ip")'));
+  assert.ok(read("src/app/App.tsx").includes("simpleActive={simpleActive}"));
 });
