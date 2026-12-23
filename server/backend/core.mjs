@@ -83,7 +83,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.7.2",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.7.3",
     accounts: store.accounts.size, directorySample: !(store.servers??[]).some(x=>x.enabled&&x.host&&x.wgPublicKey),
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -147,6 +147,20 @@ export function adminAuthorized(envToken, given){
   if(!envToken || !given) return false;
   const a=Buffer.from(String(envToken)), b=Buffer.from(String(given));
   return a.length===b.length && timingSafeEqual(a,b);
+}
+// v0.7.3 admin sales/stats premium aggregate: MRR, trials, conversion.
+// Estimate only until checkout opens — said in the payload, never faked.
+export function salesStats(store, now=Date.now()){
+  const rev=revenueStats(store,now); let trials=0, active=0, pending=0;
+  for(const a of store.accounts.values()){
+    if(a.trialEndsAt && a.trialEndsAt>now && accessState(a,now,store)==="active") trials++;
+    if(accessState(a,now,store)==="active") active++;
+    if(a.status==="pending") pending++;
+  }
+  const total=store.accounts.size;
+  return { ok:true, ...rev, trials, activeUsers:active, pendingUsers:pending, totalUsers:total,
+    conversionPct: total?Math.round(rev.payingUsers/total*1000)/10:0,
+    servers:(store.servers??[]).filter(x=>x.enabled).length };
 }
 export function adminStats(store){
   const byPlan={}; let devices=0;

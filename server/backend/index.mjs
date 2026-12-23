@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { loadavg, cpus, totalmem, freemem, uptime } from "node:os";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
-import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup, verifyStripeWebhook, verifyPayPalWebhook, handlePaymentEvent, adminPayments, reportServerHealth, adminHealth, pickServer, createTicket, userTickets, replyTicket, adminTickets, adminTicketAction, requestConnection, userPortForward, releasePortForward, portForwardSyncPlan, adminPortForwards, hashAccount, transparencyReport, warrantCanary, recordLegalRequest, rejectPersonalFields, adminCreateDedicatedToken, redeemDedicatedToken, adminDedicated, registerEnvServer, serverLoad, parseProcNetDev } from "./core.mjs";
+import { createStore, createAccount, verifyAccount, health, makeRateLimiter, PLANS, registerDevice, removeDevice, referralCode, applyReferral, adminStats, adminSetPlan, adminListUsers, adminAction, adminBulk, adminLog, serializeStore, deserializeStore, revenueStats, usersCsv, logCsv, adminServers, adminServerAction, directoryOf, recordUsage, usageStats, adminRole, roleCan, totpValid, adminSettings, setAdminSettings, queueNotification, issueAccessToken, verifyAccessToken, accessPublicKey, registerServerPeer, peerSyncPlan, adminPeers, recordSecurityEvent, securityFeed, acknowledgeAlert, acknowledgeAllAlerts, isLockedOut, clearLockout, checkDeviceChurn, deliveryStatus, deliverOutbox, testAlert, prometheusMetrics, adminGroups, adminGroupAction, adminCreateInvite, adminInvites, adminRevokeInvite, redeemInvite, oidcConfig, verifyOidcJwt, exportBackup, restoreBackup, verifyStripeWebhook, verifyPayPalWebhook, handlePaymentEvent, adminPayments, reportServerHealth, adminHealth, pickServer, createTicket, userTickets, replyTicket, adminTickets, adminTicketAction, requestConnection, userPortForward, releasePortForward, portForwardSyncPlan, adminPortForwards, hashAccount, transparencyReport, warrantCanary, recordLegalRequest, rejectPersonalFields, adminCreateDedicatedToken, redeemDedicatedToken, adminDedicated, registerEnvServer, serverLoad, parseProcNetDev, salesStats } from "./core.mjs";
 import { sendSmtp } from "./smtp.mjs";
 import { requiresAdminTotp } from "./security.mjs";
 let store = createStore();
@@ -87,6 +87,13 @@ const server = createServer(async (req, res) => {
     req.on("error",()=>{ if(over && !res.headersSent) send(res,413,{ ok:false, error:"Upload test capped at 5 MB." }); });
     return;
   }
+  if (req.method === "GET" && url.pathname === "/leak/echo") {
+    // Real exit-IP echo for the in-app leak check. Returns only the
+    // caller's own IP back to them; nothing stored, nothing logged.
+    const xff=String(req.headers["x-forwarded-for"]||"").split(",")[0].trim();
+    const ip=xff||req.socket.remoteAddress||"";
+    return send(res,200,{ ok:true, ip, family: ip.includes(":")?6:4 });
+  }
   if (req.method === "GET" && url.pathname === "/directory") return send(res,200,directoryOf(store));
   if (req.method === "GET" && url.pathname === "/directory/best") { const r=pickServer(store,{country:url.searchParams.get("country")||undefined,city:url.searchParams.get("city")||undefined,kind:url.searchParams.get("kind")||undefined,category:url.searchParams.get("category")||undefined}); return send(res,r.ok?200:404,r); }
   if (req.method === "GET" && url.pathname === "/access/public-key") return send(res,200,accessPublicKey(store,process.env));
@@ -108,6 +115,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname === "/admin/delivery") return send(res,200,deliveryStatus(store,process.env));
     if (url.pathname === "/admin/stats") return send(res,200,{...adminStats(store),revenue:revenueStats(store),usage:usageStats(store)});
     if (url.pathname === "/admin/revenue") return send(res,200,revenueStats(store));
+    if (url.pathname === "/admin/sales") return send(res,200,salesStats(store));
     if (url.pathname === "/admin/servers") return send(res,200,adminServers(store));
     if (url.pathname === "/admin/usage") return send(res,200,usageStats(store));
     if (url.pathname === "/admin/settings") return send(res,200,adminSettings(store));

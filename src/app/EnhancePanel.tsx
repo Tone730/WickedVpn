@@ -1,3 +1,4 @@
+import { splitSummary } from "../lib/round4";
 import { useEffect, useRef, useState } from "react";
 import { Activity, Download, Globe2, Plus, RefreshCw, ScrollText, Trash2, Upload } from "lucide-react";
 import { appendLog, compareVersions, DDNS_PROVIDERS, ddnsUpdateUrl, exportSettings, makeLogEntry, parseImportedSettings, sanitizeSplitTunnel, sparklinePoints, statsSummary, validateDdnsHost, type LogEntry, type SplitTunnel, type StatSample } from "../lib/enhance";
@@ -64,15 +65,15 @@ export function DdnsPanel() {
   </section>;
 }
 
-export function SplitTunnelPanel() {
+export function SplitTunnelPanel({ lang = "en" }: { lang?: string } = {}) {
   const [split, setSplit] = useState<SplitTunnel>(() => sanitizeSplitTunnel(load("wicked.splitTunnel", null)));
   const [app, setApp] = useState("");
   useEffect(() => { localStorage.setItem("wicked.splitTunnel", JSON.stringify(split)); }, [split]);
-  const add = () => { const a = app.trim(); if (!a) return; setSplit(s => sanitizeSplitTunnel({ ...s, apps: [...s.apps, a] })); setApp(""); };
+  const add = () => { const a = app.trim(); if (!a) return; setSplit(s => sanitizeSplitTunnel({ ...s, apps: [...new Set([...s.apps, a])] })); setApp(""); };
   return <section className="module" aria-label="Split tunnel app list">
     <div className="module-title"><div><h2>Split tunnel apps</h2>
-    <p>Choose which apps use the VPN. Saved locally; enforcement needs the engine (not active yet) — nothing is routed differently today.</p></div>
-    <span className="status-pill">ENGINE REQUIRED</span></div>
+    <p>{lang==="es"?"Elige qué apps usan la VPN. Guardado local; la aplicación necesita el motor (aún no activo).":"Choose which apps use the VPN. Saved locally; enforcement needs the engine (not active yet) — nothing is routed differently today."}</p></div>
+    <span className="status-pill">ENGINE REQUIRED</span></div><div className="module-foot" role="status">{splitSummary(split.mode, split.apps, lang==="es")}</div>
     <div className="form-grid">
       <label>MODE<select value={split.mode} onChange={e => setSplit(s => ({ ...s, mode: e.target.value as SplitTunnel["mode"] }))}>
         <option value="off">Off — everything through VPN</option>

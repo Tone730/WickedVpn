@@ -232,3 +232,7 @@ html[data-theme="light"] h1,html[data-theme="light"] h2,html[data-theme="light"]
 html[data-theme="light"] .speed-card{background:rgba(255,255,255,.65)}
 @media(max-width:900px){.speed-grid{grid-template-columns:1fr 1fr}}
 @media(prefers-reduced-motion:reduce){.speed-card{animation:none!important}}
+
+/* v0.7.3 round4 locations/leak — glass, decor never eats clicks */
+.location-row .icon-btn{position:relative;z-index:2}
+@media(prefers-reduced-motion:reduce){.location-row{transition:none}}
