@@ -29,8 +29,10 @@ for item in data.get("remove", []):
 if [ -n "$keys" ]; then
   printf '%s\n' "$keys" | while IFS= read -r key; do
     [ -n "$key" ] || continue
-    wg set "$IFACE" peer "$key" remove
-    echo "removed revoked peer"
+    if wg show "$IFACE" peers | grep -Fxq "$key"; then
+      wg set "$IFACE" peer "$key" remove
+      echo "removed revoked peer"
+    fi
   done
 fi
-wg-quick save "$IFACE" || true
+wg-quick save "$IFACE"
