@@ -3,7 +3,10 @@
 # AND port-forward NAT rules from the backend. This is what makes assigned
 # configs + port forwards real. Env: BACKEND ADMIN_TOKEN SERVER_ID IFACE WAN
 set -eu
-: "${BACKEND:?}" "${ADMIN_TOKEN:?}"; SERVER_ID="${SERVER_ID:-default}"; IFACE="${IFACE:-wg0}"; WAN="${WAN:-eth0}"
+: "${BACKEND:?}" "${ADMIN_TOKEN:?}"; SERVER_ID="${SERVER_ID:-default}"; IFACE="${IFACE:-wg0}"
+# Respect an explicit WAN; otherwise detect the default IPv4 egress interface.
+WAN="${WAN:-$(ip -4 route show default 2>/dev/null | awk 'NR==1 {print $5}')}"
+[ -n "$WAN" ] || { echo "Could not detect WAN interface; set WAN explicitly." >&2; exit 1; }
 plan=$(curl -fsS -X POST "$BACKEND/admin/peer-sync" -H "x-admin-token: $ADMIN_TOKEN" \
   -H 'content-type: application/json' -d "{\"serverId\":\"$SERVER_ID\"}")
 PLAN="$plan" IFACE="$IFACE" WAN="$WAN" python3 - <<'PY'
