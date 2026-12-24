@@ -188,6 +188,8 @@ h1{font-family:var(--font-display);font-weight:600;font-size:30px;letter-spacing
   color:var(--accent-ink);
   background:linear-gradient(120deg,color-mix(in srgb,var(--accent) 92%,#fff),var(--accent));
   box-shadow:0 14px 30px -12px color-mix(in srgb,var(--accent) 70%,transparent),inset 0 1px 0 color-mix(in srgb,#fff 45%,transparent)}
+.connectbtn.disconnectbtn{color:#fff;background:linear-gradient(120deg,#e5484d,#b4232a);
+  box-shadow:0 14px 30px -12px rgba(229,72,77,.65),inset 0 1px 0 rgba(255,255,255,.35)}
 .connectbtn:not(:disabled):hover{filter:brightness(1.06)}
 .connectbtn:disabled{opacity:.5;box-shadow:none}
 .connectbtn:after{content:"";position:absolute;inset:0;pointer-events:none;

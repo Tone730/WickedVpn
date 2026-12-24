@@ -17,7 +17,7 @@ export function formatRate(mbps: number): string {
   return `${mbps.toFixed(1)} Mbps`;
 }
 export function pingStats(samples: number[]):
-  { min: number; avg: number; max: number; jitter: number; count: number } | null {
+  { min: number; avg: number; median: number; max: number; jitter: number; count: number } | null {
   const s = samples.filter(n => Number.isFinite(n) && n >= 0);
   if (!s.length) return null;
   const avg = s.reduce((a, b) => a + b, 0) / s.length;
@@ -25,7 +25,10 @@ export function pingStats(samples: number[]):
   for (let i = 1; i < s.length; i++) jitter += Math.abs(s[i] - s[i - 1]);
   if (s.length > 1) jitter /= (s.length - 1);
   const r = (n: number) => Math.round(n * 10) / 10;
-  return { min: r(Math.min(...s)), avg: r(avg), max: r(Math.max(...s)), jitter: r(jitter), count: s.length };
+  const sorted = [...s].sort((a, b) => a - b);
+  const median = sorted.length % 2 ? sorted[(sorted.length - 1) / 2]
+    : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+  return { min: r(Math.min(...s)), avg: r(avg), median: r(median), max: r(Math.max(...s)), jitter: r(jitter), count: s.length };
 }
 export function gamingVerdict(avgMs: number | null, jitterMs: number | null, es = false): string {
   if (avgMs === null) return es ? "Mide el ping para ver si sirve para jugar." : "Measure ping to see gaming quality.";

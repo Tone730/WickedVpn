@@ -76,7 +76,10 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
     return () => window.removeEventListener("wicked-ip", onIp);
   }, [animateZoom]);
 
-  const verdict = ipHideVerdict(before, after, connected);
+  // v0.8.5: a before-IP equal to the exit IP while connected was captured
+  // after connect — it is the exit, not the real IP. Never label it real.
+  const realBefore = connected && before && after && before.ip === after.ip ? null : before;
+  const verdict = ipHideVerdict(realBefore, after, connected);
   const picked = locations.find(l => `${l.city}, ${l.country}` === selected) ?? null;
   const match = locationMatch(after, picked);
   const leakStatus = (name: string) => {
@@ -89,7 +92,7 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
   const fast = fastestServer(locations.map(l => ({ ...l, latencyMs: l.latency, loadPct: l.load })));
   const tuning = speedTuning({ nat: true });
   const uriResult = uri.trim() ? parseProxyUri(uri) : null;
-  const bPin = before ? pinFor(before) : null, aPin = after ? pinFor(after) : null;
+  const bPin = realBefore ? pinFor(realBefore) : null, aPin = after ? pinFor(after) : null;
   const pickedCoords = picked ? LOCATION_COORDS[picked.id] : null;
   const pPin = pickedCoords ? projectMap(pickedCoords.lat, pickedCoords.lon) : null;
 
@@ -116,14 +119,14 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
             return <circle key={l.id} cx={p.x} cy={p.y} r=".85" fill="#f778ba" stroke="#fff" strokeWidth=".22"
               style={{ cursor: "pointer" }} onClick={() => setPickedFree(l)}>
               <title>{l.provider} — {l.city}, {l.country} (provider free location, not Wicked) — click</title></circle>; })}
-          {bPin && aPin && before!.ip !== after!.ip && <>
+          {bPin && aPin && realBefore!.ip !== after!.ip && <>
             <path d={mapArc(bPin, aPin)} fill="none" stroke="#3fb950" strokeWidth="1.1" opacity=".22" style={{pointerEvents:"none"}}/>
             <path className="map-arc" d={mapArc(bPin, aPin)} fill="none" stroke="#57e389" strokeWidth=".45" strokeDasharray="1.4 1" style={{pointerEvents:"none"}}/></>}
           {pPin && <circle cx={pPin.x} cy={pPin.y} r="1.6" fill="none" stroke="#d29922" strokeWidth=".45">
             <title>Selected: {picked!.city}, {picked!.country}</title></circle>}
           {bPin && <g><circle cx={bPin.x} cy={bPin.y} r="1.15" fill="#8b949e" stroke="#fff" strokeWidth=".25"/>
-            <text x={bPin.x + 1.7} y={bPin.y + .8} fontSize="2.3" fill="#fff">{before!.city} ({lang === "es" ? "real" : "real"})</text></g>}
-          {aPin && after!.ip !== before?.ip && <g>
+            <text x={bPin.x + 1.7} y={bPin.y + .8} fontSize="2.3" fill="#fff">{realBefore!.city} (real)</text></g>}
+          {aPin && after!.ip !== realBefore?.ip && <g>
             <circle cx={aPin.x} cy={aPin.y} r="1.9" fill="#3fb950" opacity=".35">
               <animate attributeName="r" values="1.4;2.6;1.4" dur="2s" repeatCount="indefinite"/>
               <animate attributeName="opacity" values=".45;.12;.45" dur="2s" repeatCount="indefinite"/></circle>
@@ -144,7 +147,7 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
             : "Offline map (no tiles, no tile-server leak). ○ sample = cannot tunnel · ● real · gray = your real IP · green = exit"}</small>
         </div></>; })()}
       <div className="setting-row"><div><b>{t7(lang, "before")}</b>
-        <small>{before ? `${before.ip} · ${before.city}, ${before.region} ${before.country} · ${before.isp}` : "Not checked yet — check while disconnected."}</small></div></div>
+        <small>{realBefore ? `${realBefore.ip} · ${realBefore.city}, ${realBefore.region} ${realBefore.country} · ${realBefore.isp}` : "Not captured while disconnected yet — disconnect and check to save your real IP."}</small></div></div>
       <div className="setting-row"><div><b>{t7(lang, "after")}</b>
         <small>{after ? `${after.ip} · ${after.city}, ${after.region} ${after.country} · ${after.isp} ${after.asn}` : "Not checked yet."}</small></div></div>
       <div className="module-foot"><ShieldCheck size={14}/> <b>{verdict.verdict.toUpperCase()}</b> — {verdict.detail}</div>

@@ -1,7 +1,7 @@
 // v0.7.2 hour-round-2 pure logic: real speed math, update compare,
 // kill-switch proof verdict, account onboarding validation, error recovery.
 // No fake numbers: every value here is computed from a real measurement.
-export const APP_VERSION = "0.8.3";
+export const APP_VERSION = "0.8.5";
 export const WICKED_BACKEND = "https://74-208-225-26.sslip.io";
 export const RELEASES_API = "https://api.github.com/repos/Tone730/WickedVpn/releases/latest";
 export const RELEASES_PAGE = "https://github.com/Tone730/WickedVpn/releases";
@@ -71,7 +71,7 @@ export function recoveryAction(code: string | undefined, es = false): string {
               : "Check your internet and retry; the Wicked server did not answer.";
   if (c.includes("HANDSHAKE") || c.includes("TIMEOUT"))
     return es ? "El túnel no completó el handshake: reintenta; si sigue, prueba otra red (UDP puede estar bloqueado)."
-              : "Tunnel handshake did not complete: retry; if it persists try another network (UDP may be blocked).";
+              : "Tunnel handshake did not complete: retry once; if it persists, UDP 51820 is likely blocked by the server cloud firewall (IONOS default allows only TCP 22/80/443/8443/8447 — add an inbound UDP 51820 rule in the IONOS panel, then CONNECT again).";
   return es ? "Reintenta una vez; si vuelve a fallar, el error exacto está arriba."
             : "Retry once; if it fails again, the exact error is shown above.";
 }
