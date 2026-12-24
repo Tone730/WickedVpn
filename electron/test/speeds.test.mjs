@@ -24,7 +24,7 @@ test("handshake age + stale warning", () => {
   assert.match(panel, /stale, tunnel may be dead/);
 });
 test("full test down+up+ping, history capped local", () => {
-  assert.match(panel, /speedtest\?bytes=3000000/);
+  assert.match(panel, /speedtest\?bytes=10000000/);
   assert.match(panel, /speedtest\/upload/);
   assert.match(lib, /slice\(0, 10\)/);
   assert.match(panel, /wicked\.speedHistory/);
@@ -52,7 +52,7 @@ test("panel on Overview, glass click-through, EN/ES", () => {
   assert.match(css, /backdrop-filter:blur\(18px\)/);
   assert.match(panel, /Velocidad de red/);
 });
-test("version 0.8.3", () => {
-  assert.match(readFileSync("package.json", "utf8"), /"version": "0\.8\.3"/);
-  assert.match(readFileSync("src/lib/round2.ts", "utf8"), /APP_VERSION = "0\.8\.3"/);
+test("version 0.8.5", () => {
+  assert.match(readFileSync("package.json", "utf8"), /"version": "0\.8\.5"/);
+  assert.match(readFileSync("src/lib/round2.ts", "utf8"), /APP_VERSION = "0\.8\.5"/);
 });

@@ -40,5 +40,5 @@ test("wiring: IPC handlers + panel mounted + version", () => {
   const app = readFileSync(new URL("../../src/app/App.tsx", import.meta.url), "utf8");
   assert.ok(main.includes("wicked:system-proxy") && main.includes("wicked:split-apply"));
   assert.ok(pipe.includes('"system-proxy"') && pipe.includes('"split-apply"'));
-  assert.ok(app.includes("Methods5Panel") && app.includes("v0.8.3"));
+  assert.ok(app.includes("Methods5Panel") && app.includes("v0.8.5"));
 });
