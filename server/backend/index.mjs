@@ -62,7 +62,7 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/speedtest") {
     // Real download test against THIS server (capped, rate-limited above).
     // Incompressible-ish payload so Mbps math is honest, no-store.
-    const bytes = Math.min(5_000_000, Math.max(10_000, Number(url.searchParams.get("bytes")) || 2_000_000));
+    const bytes = Math.min(25_000_000, Math.max(10_000, Number(url.searchParams.get("bytes")) || 2_000_000));
     const buf = Buffer.alloc(bytes);
     for (let i = 0; i < bytes; i += 4096) buf.writeUInt32LE((i * 2654435761) >>> 0, i);
     res.writeHead(200, { "content-type": "application/octet-stream", "content-length": bytes,
