@@ -57,7 +57,8 @@
   ; v0.7.7: wireguard.exe runs from resources\service\wireguard and loads
   ; wintun.dll from its own folder; CI puts wintun.dll one level up.
   ; Copy it beside wireguard.exe or the tunnel adapter never appears.
-  IfFileExists "$INSTDIR\resources\service\wireguard\wintun.dll" wickedWintunDone
+  ; v0.8.0: always overwrite — a stale/wrong wintun.dll from an earlier
+  ; install must not survive just because a file exists there.
   IfFileExists "$INSTDIR\resources\service\wintun.dll" 0 wickedWintunDone
   CopyFiles /SILENT "$INSTDIR\resources\service\wintun.dll" "$INSTDIR\resources\service\wireguard\wintun.dll"
   wickedWintunDone:

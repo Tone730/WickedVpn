@@ -14,7 +14,7 @@ export function SimpleConnectPanel({ lang, onConnected, killOptIn, initialError 
 }) {
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState("");
-  const [msg, setMsg] = useState(initialError || ""); // v0.7.9: exact error from the CONNECT attempt, shown in the sheet
+  const [msg, setMsg] = useState(initialError || ""); // v0.8.0: exact error from the CONNECT attempt, shown in the sheet
   const [failed, setFailed] = useState(Boolean(initialError));
   const [accountSaved, setAccountSaved] = useState(false);
   const d = () => window.wickedDesktop as any;

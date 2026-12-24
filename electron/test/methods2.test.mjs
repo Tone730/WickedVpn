@@ -61,5 +61,5 @@ test("service/electron wiring: openvpn, amnezia, native; password via env", () =
   assert.ok(svc.includes("WICKED_NATIVE_PW")); // password via env, not cmdline
   assert.ok(svc.includes("windows-driver wintun") && svc.includes("script-security"));
   for (const f of ["openVpnStart", "amneziaStart", "nativeConnect"]) assert.ok(pre.includes(f), f);
-  assert.ok(app.includes("<Methods2Panel") && app.includes("0.7.9"));
+  assert.ok(app.includes("<Methods2Panel") && app.includes("0.8.0"));
 });
