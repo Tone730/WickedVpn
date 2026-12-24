@@ -5,7 +5,7 @@ import { createStore, recordSecurityEvent, securityFeed, acknowledgeAlert, ackno
 test("multiple failed attempts fire alert + lockout", () => {
   const s = createStore(); let r;
   for (let i = 0; i < SECURITY.threshold; i++)
-    r = recordSecurityEvent(s, { kind:"access-denied", ip:"1.2.3.4", detail:"/account/verify" });
+    r = recordSecurityEvent(s, { kind:"token-invalid", ip:"1.2.3.4", detail:"/account/verify" });
   assert.ok(r.alert && r.alert.kind === "multiple-attempts");
   assert.equal(r.lockedOut, true);
   assert.equal(isLockedOut(s, "1.2.3.4").locked, true);
@@ -38,7 +38,7 @@ test("device churn + ip velocity detected", () => {
   for (let i = 0; i < SECURITY.deviceChurn; i++) alert = checkDeviceChurn(s, "user12345678", "device-" + i, "3.3.3.3") ?? alert;
   assert.ok(alert && alert.kind === "device-churn");
   for (const ip of ["10.0.0.1","10.0.0.2","10.0.0.3"])
-    recordSecurityEvent(s, { kind:"access-denied", ip, userId:"user12345678" });
+    recordSecurityEvent(s, { kind:"token-invalid", ip, userId:"user12345678" });
   assert.ok(securityFeed(s).alerts.some(a => a.kind === "ip-velocity"));
 });
 test("notifications OFF by default, queue only when toggled on", () => {
@@ -55,4 +55,12 @@ test("alert dedupe bumps count instead of spamming", () => {
   for (let i = 0; i < 3; i++) recordSecurityEvent(s, { kind:"honeypot", ip:"6.6.6.6", detail:"/.env" });
   const feed = securityFeed(s);
   assert.equal(feed.alerts.length, 1); assert.equal(feed.alerts[0].count, 3);
+});
+
+test("v0.8.1 legit CONNECT retries never lock the owner out", () => {
+  const s = createStore(); let r;
+  for (let i = 0; i < SECURITY.threshold + 3; i++)
+    r = recordSecurityEvent(s, { kind:"access-denied", ip:"5.6.7.8", detail:"no plan" });
+  assert.equal(r.lockedOut, false);
+  assert.equal(isLockedOut(s, "5.6.7.8").locked, false);
 });

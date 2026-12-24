@@ -27,7 +27,7 @@ public sealed class WickedPipeServer(
     private const int MaxCommandCharacters = 32;
     private const int MaxProfileIdCharacters = 128;
     private const int MaxCredentialReferenceCharacters = 128;
-    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(110);
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(240) // v0.8.1: worst-case connect (stale uninstall+adapter+handshake+provision retry) exceeds 110s; cancelling mid-flight left UI failed while service connected behind it;
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
     private static JsonSerializerOptions CreateJsonOptions()
@@ -304,14 +304,16 @@ public sealed class WickedPipeServer(
                     response = new IpcResponse(false, "connect-wireguard", engine.Status,
                         "INVALID_WIREGUARD_CONFIG", ex.Message);
                 }
-                catch (WireGuardHandshakeException)
+                catch (WireGuardHandshakeException ex)
                 {
-                    response = new IpcResponse(false, "connect-wireguard", wireGuardEngine.Status, "HANDSHAKE_TIMEOUT");
+                    response = new IpcResponse(false, "connect-wireguard", wireGuardEngine.Status, "HANDSHAKE_TIMEOUT", SafeDetail(ex));
                 }
-                catch (InvalidOperationException)
+                catch (InvalidOperationException ex)
                 {
+                    // v0.8.1: detail was dropped entirely here — adapter
+                    // diagnostics never reached the UI on this path.
                     response = new IpcResponse(false, "connect-wireguard", wireGuardEngine.Status,
-                        wireGuardEngine.Status.SafeErrorCode ?? "WIREGUARD_CONNECT_FAILED");
+                        wireGuardEngine.Status.SafeErrorCode ?? "WIREGUARD_CONNECT_FAILED", SafeDetail(ex));
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -339,9 +341,9 @@ public sealed class WickedPipeServer(
                 {
                     response = new IpcResponse(false, "home-start", wireGuardEngine.Status, "INVALID_WIREGUARD_CONFIG");
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    response = new IpcResponse(false, "home-start", wireGuardEngine.Status, "HOME_START_FAILED");
+                    response = new IpcResponse(false, "home-start", wireGuardEngine.Status, "HOME_START_FAILED", SafeDetail(ex));
                 }
                 break;
 
@@ -360,8 +362,10 @@ public sealed class WickedPipeServer(
             case "disconnect":
                 try
                 {
-                    if (wireGuardEngine.Status.Phase is ConnectionPhase.Connected or ConnectionPhase.Connecting or ConnectionPhase.Faulted)
-                        await wireGuardEngine.DisconnectAsync(cancellationToken);
+                    // v0.8.1: always disconnect, even if this process
+                    // restarted and phase says Disconnected — the tunnel
+                    // service persists and must not run invisibly.
+                    await wireGuardEngine.DisconnectAsync(cancellationToken);
                     try { await engine.DisconnectAsync(cancellationToken); } catch { }
                     externalLayers.StopTor(); externalLayers.StopOpenVpn();
                     await externalLayers.StopAmneziaAsync(cancellationToken);
@@ -681,13 +685,16 @@ public sealed class WickedPipeServer(
                             provisionKillOptIn = k.GetBoolean();
                     }
                     var digits = new string((account ?? "").Where(char.IsDigit).ToArray());
-                    if (digits.Length == 16) SimpleTunnelVault.SaveAccount(digits);
-                    else digits = SimpleTunnelVault.LoadAccount() ?? "";
+                    var suppliedAccount = digits.Length == 16;
+                    if (!suppliedAccount) digits = SimpleTunnelVault.LoadAccount() ?? "";
                     if (digits.Length != 16)
                         throw new WickedProvisioner.ProvisionException("ACCOUNT_REQUIRED",
                             "No Wicked account on this PC yet — tap CONNECT and one is created automatically.");
                     var config = await WickedProvisioner.ProvisionConfigAsync(
                         digits, backendUrl, cancellationToken);
+                    // v0.8.1: vault only after the backend accepted it —
+                    // a bad supplied number must not replace the good one.
+                    if (suppliedAccount) SimpleTunnelVault.SaveAccount(digits);
                     SimpleTunnelVault.Save("wireguard", config);
                     // Peer applies on the server's 10s sync; one handshake
                     // retry covers that window instead of failing John.
@@ -721,8 +728,10 @@ public sealed class WickedPipeServer(
                 try {
                     // Stop EVERYTHING, WireGuard included — DISCONNECT must
                     // never leave a tunnel running behind a cleared UI.
-                    if (wireGuardEngine.Status.Phase is ConnectionPhase.Connected or ConnectionPhase.Connecting or ConnectionPhase.Faulted)
-                        await wireGuardEngine.DisconnectAsync(cancellationToken);
+                    // v0.8.1: always disconnect, even if this process
+                    // restarted and phase says Disconnected — the tunnel
+                    // service persists and must not run invisibly.
+                    await wireGuardEngine.DisconnectAsync(cancellationToken);
                     try { await engine.DisconnectAsync(cancellationToken); } catch { }
                     externalLayers.StopTor(); externalLayers.StopOpenVpn();
                     await externalLayers.StopAmneziaAsync(cancellationToken);
@@ -807,7 +816,7 @@ public sealed class WickedPipeServer(
         var msg = ex.Message ?? ex.GetType().Name;
         msg = System.Text.RegularExpressions.Regex.Replace(msg, "[A-Za-z0-9+/]{40,}={0,2}", "[redacted]");
         msg = System.Text.RegularExpressions.Regex.Replace(msg, @"\d[\d ]{11,}\d", "[redacted]");
-        if (msg.Length > 240) msg = msg[..240];
+        if (msg.Length > 4000) msg = msg[..4000]; // v0.8.1: 240 cut off the WireGuard log tail — the exact reason John needs
         return string.IsNullOrWhiteSpace(msg) ? ex.GetType().Name : msg;
     }
 }

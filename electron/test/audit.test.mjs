@@ -13,7 +13,7 @@ test("audit verdict honest: code-complete beta, blockers named", () => {
 });
 test("stale copy that contradicted shipped features stays gone", () => {
   for (const phrase of STALE_COPY_REMOVED) assert.ok(!app.includes(phrase), phrase);
-  assert.ok(app.includes("<AuditPanel") && app.includes("0.8.0"));
+  assert.ok(app.includes("<AuditPanel") && app.includes("0.8.1"));
 });
 test("launch-on-startup wired end to end, OFF by default", () => {
   assert.ok(app.includes("setLaunchOnStartup") && app.includes("launch:false"));
@@ -28,6 +28,6 @@ test("settings backup uses the real preferences key and import applies", () => {
   assert.ok(!panel.includes("wicked-settings"));
 });
 test("version consistent", () => {
-  assert.equal(JSON.parse(readFileSync("package.json", "utf8")).version, "0.8.0");
-  assert.ok(readFileSync("server/backend/core.mjs", "utf8").includes('version: "0.8.0"'));
+  assert.equal(JSON.parse(readFileSync("package.json", "utf8")).version, "0.8.1");
+  assert.ok(readFileSync("server/backend/core.mjs", "utf8").includes('version: "0.8.1"'));
 });

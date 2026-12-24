@@ -1,7 +1,7 @@
 // v0.7.2 hour-round-2 pure logic: real speed math, update compare,
 // kill-switch proof verdict, account onboarding validation, error recovery.
 // No fake numbers: every value here is computed from a real measurement.
-export const APP_VERSION = "0.8.0";
+export const APP_VERSION = "0.8.1";
 export const WICKED_BACKEND = "https://74-208-225-26.sslip.io";
 export const RELEASES_API = "https://api.github.com/repos/Tone730/WickedVpn/releases/latest";
 export const RELEASES_PAGE = "https://github.com/Tone730/WickedVpn/releases";
@@ -64,8 +64,8 @@ export function recoveryAction(code: string | undefined, es = false): string {
   if (c.includes("SERVICE")) return es ? "Reinicia la PC o reinstala Wicked; el servicio no responde."
     : "Restart the PC or reinstall Wicked; the service is not responding.";
   if (c.includes("ACCOUNT") || c.includes("PLAN") || c.includes("PENDING"))
-    return es ? "Tu cuenta necesita aprobación/plan en el panel admin, luego CONECTAR otra vez."
-              : "Your account needs approval/plan in the admin panel, then tap CONNECT again.";
+    return es ? "Tu cuenta necesita aprobación/plan en el panel admin, luego CONECTAR otra vez. Si tu prueba expiró, Ajustes → Olvidar túnel guardado crea una cuenta nueva al conectar."
+              : "Your account needs approval/plan in the admin panel, then tap CONNECT again. If your trial expired, Settings → Forget saved tunnel makes CONNECT create a fresh account.";
   if (c.includes("BACKEND") || c.includes("NETWORK") || c.includes("UNREACHABLE"))
     return es ? "Revisa tu internet y reintenta; el servidor Wicked no respondió."
               : "Check your internet and retry; the Wicked server did not answer.";

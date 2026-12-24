@@ -52,7 +52,7 @@ test("panel on Overview, glass click-through, EN/ES", () => {
   assert.match(css, /backdrop-filter:blur\(18px\)/);
   assert.match(panel, /Velocidad de red/);
 });
-test("version 0.8.0", () => {
-  assert.match(readFileSync("package.json", "utf8"), /"version": "0\.8\.0"/);
-  assert.match(readFileSync("src/lib/round2.ts", "utf8"), /APP_VERSION = "0\.8\.0"/);
+test("version 0.8.1", () => {
+  assert.match(readFileSync("package.json", "utf8"), /"version": "0\.8\.1"/);
+  assert.match(readFileSync("src/lib/round2.ts", "utf8"), /APP_VERSION = "0\.8\.1"/);
 });
