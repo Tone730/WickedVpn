@@ -58,7 +58,13 @@ export function SimpleConnectPanel({ lang, onConnected, killOptIn, initialError 
       const before = await lookupIp();
       setStep(ts(lang, "stepConnect"));
       let acct = ""; // no account input in main flow — auto-create silently
-      if (!acct && !accountSaved) {
+      // v0.8.1: re-check saved state at tap time. The mount-time check
+      // races the button; creating on a stale false overwrote a saved
+      // (possibly granted) account with a fresh 7-day trial.
+      let savedNow = accountSaved;
+      if (!savedNow) { try { const r = await d()?.accountStatus?.();
+        savedNow = r?.detail === "saved"; if (savedNow) setAccountSaved(true); } catch { /* fall through to create */ } }
+      if (!acct && !savedNow) {
         // First launch: auto-provision anonymous account, zero steps.
         setStep(lang === "es" ? "Creando tu cuenta…" : "Creating your account…");
         const cr = await fetch(`${WICKED_BACKEND}/account`, { method: "POST",

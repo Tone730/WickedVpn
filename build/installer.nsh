@@ -33,6 +33,8 @@
   ; ($$ = literal $ in NSIS; the tunnel service name contains one.)
   nsExec::ExecToLog 'sc.exe stop "WireGuardTunnel$$WickedVPN"'
   Pop $0
+  nsExec::ExecToLog 'sc.exe stop "WireGuardTunnel$$WickedHomeServer"'
+  Pop $0
   nsExec::ExecToLog 'sc.exe stop WickedCore'
   Pop $0
   Sleep 1500
@@ -90,6 +92,18 @@
 !macroend
 
 !macro customUnInstall
+  ; v0.8.1: remove tunnel services + private-key config too. Leaving
+  ; them orphaned a live tunnel auto-starting against deleted binaries.
+  DetailPrint "Removing Wicked tunnels..."
+  IfFileExists "$INSTDIR\resources\service\wireguard\wireguard.exe" 0 wickedTunnelCleanupDone
+  nsExec::ExecToLog '"$INSTDIR\resources\service\wireguard\wireguard.exe" /uninstalltunnelservice WickedVPN'
+  Pop $0
+  nsExec::ExecToLog '"$INSTDIR\resources\service\wireguard\wireguard.exe" /uninstalltunnelservice WickedHomeServer'
+  Pop $0
+  wickedTunnelCleanupDone:
+  SetShellVarContext all
+  RMDir /r "$APPDATA\WickedVPN"
+  SetShellVarContext current
   DetailPrint "Removing Wicked Core service..."
   IfFileExists "$INSTDIR\resources\scripts\uninstall-service.ps1" wickedUninstallScript wickedUninstallFallback
 

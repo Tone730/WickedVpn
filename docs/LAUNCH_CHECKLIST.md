@@ -1,11 +1,11 @@
-# Wicked VPN — Launch Checklist (audited v0.8.0)
+# Wicked VPN — Launch Checklist (audited v0.8.1)
 
 Goal: free first, prove it beats John's $5/mo Mullvad, then sell and
 reinvest sales into servers (and, if it takes off, upgrading the Muse
 plan from project revenue — John's stated plan).
 Full-use steps: docs/FULL_USE_GUIDE.md + in-app Settings → Full-use setup.
 
-## ✅ Done in repo (through v0.8.0)
+## ✅ Done in repo (through v0.8.1) — repo-done ≠ proven on John's PC; see blockers
 - [x] Deep remake: one-tap CONNECT automatic to the real IONOS Wicked server,
       auto-account 7-day Pro trial, glass premium UI + VFX, map zoom/pulse,
       live speeds/ping/jitter/server load, real locations picker, leak checks
@@ -13,7 +13,7 @@ Full-use steps: docs/FULL_USE_GUIDE.md + in-app Settings → Full-use setup.
       Caddy HTTPS (sslip.io), peer-sync; site/admin/mobile premium glass
 - [x] Windows EXE (NSIS + portable), logo everywhere, EN/ES, crash screen
 - [x] Bundled WireGuard + Tor + Shadowsocks/Xray/Hysteria engines (pinned)
-- [x] Real tunnel: assigned-server one-click, handshake-verified, leak audit,
+- [x] Real tunnel code: assigned-server one-click, handshake-gated Connected, leak audit,
       port forwarding (NAT sync), map with before/after IP pins
 - [x] Home-server generator (QR/multi-peer/DDNS), free-routes importers
       (Proton/Windscribe/hide.me configs), backup fallback chain
@@ -25,7 +25,7 @@ Full-use steps: docs/FULL_USE_GUIDE.md + in-app Settings → Full-use setup.
 - [x] Payments webhooks (Stripe/PayPal verified) — OFF until env+links set
 - [x] No-data pack: retention pruning, transparency, warrant canary,
       law-enforcement policy, legal drafts (lawyer-review labeled)
-- [x] Deploy pack: one-click (systemd+cron+backup), docker-compose with
+- [x] Deploy pack: one-click (systemd timer+backup), docker-compose with
       persistent volume, Render blueprint, Caddy HTTPS example, env example
 - [x] Full-use setup wizard with real checks + friendly error states
 - [x] CyberGhost-style categories/smart rules (v0.4.4); OpenVPN + AmneziaWG

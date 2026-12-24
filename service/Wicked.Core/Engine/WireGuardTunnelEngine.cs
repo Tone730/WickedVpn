@@ -130,7 +130,13 @@ public sealed class WireGuardTunnelEngine(
                 // Resolve the gateway before lockdown; the kill switch opens
                 // no DNS exception, so a hostname endpoint must already be
                 // pinned to addresses here.
-                var gatewayEndpoints = await ResolveGatewayEndpointsAsync(summary, cancellationToken);
+                // v0.8.1: gateway pinning is only for the kill switch.
+                // Resolving/validating it unconditionally could fail a
+                // plain connect (hostname endpoints, >4 addresses) even
+                // though WireGuard itself would have connected fine.
+                var gatewayEndpoints = useKillSwitch
+                    ? await ResolveGatewayEndpointsAsync(summary, cancellationToken)
+                    : (IReadOnlyList<GatewayEndpoint>)Array.Empty<GatewayEndpoint>();
 
                 configPath = WriteConfigFile(configText);
 
@@ -352,10 +358,21 @@ public sealed class WireGuardTunnelEngine(
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (HomeServerRunning || TunnelServiceExists(HomeTunnelName) == true)
-                throw new InvalidOperationException("Home server is already running.");
+            // v0.8.1: self-heal a stale home tunnel like the client
+            // path, instead of bricking home-start until manual cleanup.
+            if (TunnelServiceExists(HomeTunnelName) == true)
+            {
+                try { await RunWireGuardAsync(wireGuardExe,
+                    ["/uninstalltunnelservice", HomeTunnelName], cancellationToken); } catch { }
+                var staleDeadline = DateTimeOffset.UtcNow + AdapterWaitTimeout;
+                while (TunnelServiceExists(HomeTunnelName) == true && DateTimeOffset.UtcNow < staleDeadline)
+                    await Task.Delay(500, cancellationToken);
+                HomeServerRunning = false;
+            }
             EnsureWintunBesideWireGuard(wireGuardExe);
             var configPath = WriteConfigFile(serverConfig, HomeTunnelName);
+            try
+            {
             // v0.8.0: config file must stay while the tunnel service is
             // installed — the service reads it from this path at start
             // (see ConnectWireGuardAsync). Deleted on stop/failure.
@@ -377,6 +394,16 @@ public sealed class WireGuardTunnelEngine(
             }
             HomeServerRunning = true;
             logger.LogInformation("Home WireGuard server tunnel service installed and adapter verified.");
+            }
+            catch
+            {
+                // Never leave the private-key config/service behind.
+                try { await RunWireGuardAsync(wireGuardExe,
+                    ["/uninstalltunnelservice", HomeTunnelName], CancellationToken.None); } catch { }
+                try { DeleteConfigFile(configPath); } catch { }
+                HomeServerRunning = false;
+                throw;
+            }
         }
         finally { _gate.Release(); }
     }
@@ -391,6 +418,9 @@ public sealed class WireGuardTunnelEngine(
                 var wireGuardExe = FindWireGuardExe()
                     ?? throw new InvalidOperationException("wireguard.exe not found; home server may still be running.");
                 await RunWireGuardAsync(wireGuardExe, ["/uninstalltunnelservice", HomeTunnelName], cancellationToken);
+                var deadline = DateTimeOffset.UtcNow + AdapterWaitTimeout;
+                while (TunnelServiceExists(HomeTunnelName) == true && DateTimeOffset.UtcNow < deadline)
+                    await Task.Delay(500, cancellationToken);
             }
             // Config only deleted after the service is gone (v0.8.0).
             var staleHomeConfig = ConfigFilePath(HomeTunnelName);
@@ -411,12 +441,13 @@ public sealed class WireGuardTunnelEngine(
         if (!config.Contains("::/0") ||
             System.Text.RegularExpressions.Regex.IsMatch(config, @"(?im)^\s*Address\s*=.*:"))
             return config;
+        // v0.8.1: any IPv4 /32 tunnel address, not only 10.8.0.x.
         var m = System.Text.RegularExpressions.Regex.Match(config,
-            @"(?im)^\s*Address\s*=\s*10\.8\.0\.(\d{1,3})/32");
+            @"(?im)^\s*Address\s*=\s*(?:\d{1,3}\.){3}(\d{1,3})/32");
         if (!m.Success) return config;
         var host = int.Parse(m.Groups[1].Value);
         return System.Text.RegularExpressions.Regex.Replace(config,
-            @"(?im)^(\s*Address\s*=\s*10\.8\.0\.\d{1,3}/32)\s*$",
+            @"(?im)^(\s*Address\s*=\s*(?:\d{1,3}\.){3}\d{1,3}/32)\s*$",
             $"$1, fd08::{host:x}/128", System.Text.RegularExpressions.RegexOptions.Multiline);
     }
 
@@ -471,6 +502,38 @@ public sealed class WireGuardTunnelEngine(
     /// UI reconnect logic (toggle, off by default) can act.</summary>
     public async Task<ConnectionStatus> RefreshStatusAsync(CancellationToken ct)
     {
+        // v0.8.1: reconcile after a WickedCore restart/reboot. The tunnel
+        // service is persistent; in-memory phase is not. If our tunnel
+        // service exists and wg shows a fresh handshake, it IS connected
+        // even though this process did not start it — UI must not claim
+        // NOT CONNECTED while traffic runs through the tunnel.
+        if (Status.Phase is ConnectionPhase.Disconnected or ConnectionPhase.Faulted
+            && OperatingSystem.IsWindows() && TunnelServiceExists() == true)
+        {
+            var probeExe = FindWgExe();
+            if (probeExe is not null)
+            {
+                try
+                {
+                    var dump = await RunCaptureAsync(probeExe, ["show", TunnelName, "dump"], ct);
+                    long hs = 0;
+                    foreach (var line in dump.Split('\n'))
+                    {
+                        var parts = line.Trim().Split('\t');
+                        if (parts.Length >= 8 && long.TryParse(parts[4], out var v))
+                            hs = Math.Max(hs, v);
+                    }
+                    if (hs > 0 && DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeSeconds(hs)
+                            <= TimeSpan.FromSeconds(180))
+                    {
+                        _installedByUs = true;
+                        Status = new ConnectionStatus(ConnectionPhase.Connected,
+                            "wicked-server", DateTimeOffset.UtcNow, null);
+                    }
+                }
+                catch { /* fall through to last known status */ }
+            }
+        }
         if (Status.Phase != ConnectionPhase.Connected) return Status;
         var wgExe = FindWgExe();
         if (wgExe is null) return Status;
@@ -560,16 +623,14 @@ public sealed class WireGuardTunnelEngine(
             // truncated wintun.dll beside wireguard.exe from an earlier
             // install must not persist forever — always refresh it from
             // our bundled signature-verified copy when they differ.
-            var same = File.Exists(target)
-                && new FileInfo(target).Length == new FileInfo(candidate).Length;
-            if (!same)
+            // v0.8.1: length equality is not correctness — always
+            // overwrite from the bundled verified copy.
+            try { File.Copy(candidate, target, overwrite: true); }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException)
+                                       && WintunBesideWireGuard(wireGuardExe))
             {
-                try { File.Copy(candidate, target, overwrite: true); }
-                catch (IOException) when (WintunBesideWireGuard(wireGuardExe))
-                {
-                    // Locked by a still-running tunnel service; the copy
-                    // already there is at least present and non-empty.
-                }
+                // Locked/read-only (running tunnel, system WireGuard
+                // folder); the copy already there is present/non-empty.
             }
             return;
         }
@@ -638,9 +699,10 @@ public sealed class WireGuardTunnelEngine(
         {
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
             {
-                var matches = string.Equals(nic.Name, tunnelName, StringComparison.OrdinalIgnoreCase)
-                    || nic.Name.StartsWith(tunnelName, StringComparison.OrdinalIgnoreCase)
-                    || nic.Description.Contains("WireGuard", StringComparison.OrdinalIgnoreCase);
+                // v0.8.1: EXACT alias only. Matching any WireGuard NIC
+                // let Mullvad's adapter satisfy our adapter wait (wrong
+                // LUID, handshake budget burned) before ours existed.
+                var matches = string.Equals(nic.Name, tunnelName, StringComparison.OrdinalIgnoreCase);
                 if (!matches)
                     continue;
                 if (Guid.TryParse(nic.Id, out var guid) &&

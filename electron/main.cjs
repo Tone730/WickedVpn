@@ -111,7 +111,7 @@ ipcMain.handle("wicked:connect-wireguard", async (event, config, enableKillSwitc
   if (typeof config !== "string" || config.length === 0 || config.length > 8192)
     return { success: false, command: "connect-wireguard", errorCode: "INVALID_REQUEST" };
   try {
-    return await requestService({ command: "connect-wireguard", profileId: "own-tunnel", wireGuardConfig: config, enableKillSwitch: enableKillSwitch === true }, 60000);
+    return await requestService({ command: "connect-wireguard", profileId: "own-tunnel", wireGuardConfig: config, enableKillSwitch: enableKillSwitch === true }, 180000);
   } catch (e) {
     return { success: false, command: "connect-wireguard",
       errorCode: String(e && e.message || "SERVICE_UNAVAILABLE"),
@@ -159,7 +159,7 @@ ipcMain.handle("wicked:warp-wg-connect", async (event, killSwitch) => {
       warpCore.warpRegBody(publicKeyB64, new Date().toISOString()), 15000);
     const p = warpCore.parseWarpReg(reg);
     const config = warpCore.assembleWarpConfig({ privateKeyB64, v4: p.v4, v6: p.v6, peerPublicKey: p.peerPublicKey, endpoint: p.endpoint });
-    return await requestService({ command: "connect-wireguard", profileId: "own-tunnel", wireGuardConfig: config, enableKillSwitch: killSwitch === true }, 60000);
+    return await requestService({ command: "connect-wireguard", profileId: "own-tunnel", wireGuardConfig: config, enableKillSwitch: killSwitch === true }, 180000);
   } catch (e) {
     return { success: false, command: "warp-wg-connect",
       errorCode: String(e && e.message || "WARP_SETUP_FAILED"),
@@ -316,9 +316,9 @@ ipcMain.handle("wicked:home-setup", async (event, kind, consent) => {
 });
 for (const [channel, command, timeout] of [
   ["wicked:simple-status", "simple-status", 10000],
-  ["wicked:simple-disconnect", "simple-disconnect", 90000], // tunnel uninstall can take 30s+; UI must outlast it
+  ["wicked:simple-disconnect", "simple-disconnect", 120000], // tunnel uninstall can take 30s+; UI must outlast it
   ["wicked:simple-forget", "simple-forget", 10000],
-  ["wicked:home-peer-connect", "home-peer-connect", 60000],
+  ["wicked:home-peer-connect", "home-peer-connect", 180000],
   ["wicked:vpnhood-provision-file", "vpnhood-provision-file", 30000],
 ]) {
   ipcMain.handle(channel, async event => {
@@ -346,7 +346,7 @@ ipcMain.handle("wicked:provision-connect", async (event, accountNumber, backendU
       detail: "Backend must be HTTPS." };
   try {
     return await requestService({ command: "provision-connect",
-      layerConfig: JSON.stringify({ accountNumber: acct, backendUrl: url, killSwitch: killSwitch === true }) }, 115000);
+      layerConfig: JSON.stringify({ accountNumber: acct, backendUrl: url, killSwitch: killSwitch === true }) }, 250000);
   } catch (e) {
     return { success: false, command: "provision-connect",
       errorCode: String(e && e.message || "SERVICE_UNAVAILABLE"),
@@ -361,11 +361,11 @@ ipcMain.handle("wicked:simple-connect", async (event, consent, killSwitch) => {
   assertTrustedFrame(event);
   return requestService({ command: "simple-connect",
     consentNoKillSwitch: consent === true,
-    layerConfig: JSON.stringify({ killSwitch: killSwitch === true }) }, 90000);
+    layerConfig: JSON.stringify({ killSwitch: killSwitch === true }) }, 180000);
 });
 ipcMain.handle("wicked:disconnect", async event => {
   assertTrustedFrame(event);
-  return requestService({ command: "disconnect" }, 90000);
+  return requestService({ command: "disconnect" }, 120000);
 });
 // Real TCP-connect latency probe to a user-specified server. Rate-limited,
 // validated, no payload sent. Sample locations have no host and cannot probe.

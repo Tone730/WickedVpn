@@ -39,12 +39,12 @@ test("real WAN interface: install detects, update records + re-renders NAT, back
 });
 
 test("disconnect timeouts outlast tunnel uninstall", () => {
-  assert.match(main, /"wicked:simple-disconnect", "simple-disconnect", 90000/);
-  assert.match(main, /command: "disconnect" \}, 90000/);
+  assert.match(main, /"wicked:simple-disconnect", "simple-disconnect", 120000/);
+  assert.match(main, /command: "disconnect" }, 120000/);
 });
 
-test("no account-number text EN or ES, version 0.8.0", () => {
+test("no account-number text EN or ES, version 0.8.1", () => {
   assert.doesNotMatch(simple, /número de cuenta Wicked de 16 dígitos/);
-  assert.match(app, /v0\.8\.0/);
-  assert.equal(JSON.parse(read("package.json")).version, "0.8.0");
+  assert.match(app, /v0\.8\.1/);
+  assert.equal(JSON.parse(read("package.json")).version, "0.8.1");
 });
