@@ -23,4 +23,4 @@ test("redaction + wiring",()=>{
  const r=redactConfig("PrivateKey = abc123\naccount 1234567890123456\nss://xyz");
  assert.ok(!r.includes("abc123")&&!r.includes("1234567890123456")&&!r.includes("xyz"));
  assert.ok(readFileSync("src/app/App.tsx","utf8").includes("<SessionPanel"));
- assert.equal(JSON.parse(readFileSync("package.json","utf8")).version,"0.8.2");});
+ assert.equal(JSON.parse(readFileSync("package.json","utf8")).version,"0.8.3");});
