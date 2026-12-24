@@ -27,7 +27,7 @@ public sealed class WickedPipeServer(
     private const int MaxCommandCharacters = 32;
     private const int MaxProfileIdCharacters = 128;
     private const int MaxCredentialReferenceCharacters = 128;
-    // v0.8.3: worst-case connect (stale uninstall+adapter+handshake+provision retry) exceeds 110s; cancelling mid-flight left UI failed while service connected behind it.
+    // v0.8.5: worst-case connect (stale uninstall+adapter+handshake+provision retry) exceeds 110s; cancelling mid-flight left UI failed while service connected behind it.
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(240);
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
@@ -311,7 +311,7 @@ public sealed class WickedPipeServer(
                 }
                 catch (InvalidOperationException ex)
                 {
-                    // v0.8.3: detail was dropped entirely here — adapter
+                    // v0.8.5: detail was dropped entirely here — adapter
                     // diagnostics never reached the UI on this path.
                     response = new IpcResponse(false, "connect-wireguard", wireGuardEngine.Status,
                         wireGuardEngine.Status.SafeErrorCode ?? "WIREGUARD_CONNECT_FAILED", SafeDetail(ex));
@@ -363,7 +363,7 @@ public sealed class WickedPipeServer(
             case "disconnect":
                 try
                 {
-                    // v0.8.3: always disconnect, even if this process
+                    // v0.8.5: always disconnect, even if this process
                     // restarted and phase says Disconnected — the tunnel
                     // service persists and must not run invisibly.
                     await wireGuardEngine.DisconnectAsync(cancellationToken);
@@ -693,7 +693,7 @@ public sealed class WickedPipeServer(
                             "No Wicked account on this PC yet — tap CONNECT and one is created automatically.");
                     var config = await WickedProvisioner.ProvisionConfigAsync(
                         digits, backendUrl, cancellationToken);
-                    // v0.8.3: vault only after the backend accepted it —
+                    // v0.8.5: vault only after the backend accepted it —
                     // a bad supplied number must not replace the good one.
                     if (suppliedAccount) SimpleTunnelVault.SaveAccount(digits);
                     SimpleTunnelVault.Save("wireguard", config);
@@ -715,7 +715,7 @@ public sealed class WickedPipeServer(
                 } catch (WireGuardHandshakeException) {
                     response = new IpcResponse(false, "provision-connect",
                         wireGuardEngine.Status, "HANDSHAKE_TIMEOUT",
-                        "Server did not answer (handshake timeout, UDP 51820). Disconnect any other VPN (e.g. Mullvad), check internet, then retry.");
+                        "Server did not answer (handshake timeout, UDP 51820). Disconnect any other VPN (e.g. Mullvad), check internet, then retry. If it persists, the server cloud firewall likely blocks UDP 51820 (IONOS default: TCP 22/80/443/8443/8447 only — add an inbound UDP 51820 rule in the panel).");
                 } catch (Exception ex) {
                     // v0.7.6: exact reason, sanitized — never generic.
                     response = new IpcResponse(false, "provision-connect",
@@ -729,7 +729,7 @@ public sealed class WickedPipeServer(
                 try {
                     // Stop EVERYTHING, WireGuard included — DISCONNECT must
                     // never leave a tunnel running behind a cleared UI.
-                    // v0.8.3: always disconnect, even if this process
+                    // v0.8.5: always disconnect, even if this process
                     // restarted and phase says Disconnected — the tunnel
                     // service persists and must not run invisibly.
                     await wireGuardEngine.DisconnectAsync(cancellationToken);
@@ -817,7 +817,7 @@ public sealed class WickedPipeServer(
         var msg = ex.Message ?? ex.GetType().Name;
         msg = System.Text.RegularExpressions.Regex.Replace(msg, "[A-Za-z0-9+/]{40,}={0,2}", "[redacted]");
         msg = System.Text.RegularExpressions.Regex.Replace(msg, @"\d[\d ]{11,}\d", "[redacted]");
-        if (msg.Length > 4000) msg = msg[..4000]; // v0.8.3: 240 cut off the WireGuard log tail — the exact reason John needs
+        if (msg.Length > 4000) msg = msg[..4000]; // v0.8.5: 240 cut off the WireGuard log tail — the exact reason John needs
         return string.IsNullOrWhiteSpace(msg) ? ex.GetType().Name : msg;
     }
 }
