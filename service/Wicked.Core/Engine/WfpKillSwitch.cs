@@ -270,6 +270,16 @@ public sealed class WfpKillSwitch(ILogger<WfpKillSwitch> logger) : IKillSwitch
         return result == 0 && luid != 0 ? luid : null;
     }
 
+    /// <summary>v0.8.0: LUID by interface GUID, for when the adapter alias
+    /// is not exactly the tunnel name (name-collision suffixes etc.).</summary>
+    public static ulong? TryGetInterfaceLuidByGuid(Guid interfaceGuid)
+    {
+        if (!OperatingSystem.IsWindows() || interfaceGuid == Guid.Empty)
+            return null;
+        var result = ConvertInterfaceGuidToLuid(ref interfaceGuid, out var luid);
+        return result == 0 && luid != 0 ? luid : null;
+    }
+
     // ---- Policy construction -------------------------------------------------
 
     private sealed record ConditionSpec(
@@ -765,4 +775,7 @@ public sealed class WfpKillSwitch(ILogger<WfpKillSwitch> logger) : IKillSwitch
 
     [DllImport("iphlpapi.dll", CharSet = CharSet.Unicode)]
     private static extern uint ConvertInterfaceAliasToLuid(string interfaceAlias, out ulong interfaceLuid);
+
+    [DllImport("iphlpapi.dll")]
+    private static extern uint ConvertInterfaceGuidToLuid(ref Guid interfaceGuid, out ulong interfaceLuid);
 }

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -13,8 +14,10 @@ namespace Wicked.Core.Engine;
 /// WireGuard tunnel path adapter: accepts a validated config handoff, writes
 /// it to an ACL-restricted file under ProgramData, and installs it as the
 /// fixed-name tunnel service via the official WireGuard for Windows
-/// <c>wireguard.exe /installtunnelservice</c> (which stores its own
-/// DPAPI-protected copy; our plaintext file is deleted immediately after).
+/// <c>wireguard.exe /installtunnelservice</c>. That command does NOT copy
+/// the config anywhere: the tunnel service reads this file from disk at
+/// every start, so it must stay while the tunnel is installed (v0.8.0
+/// root-cause fix) and is deleted on disconnect/failure cleanup.
 /// Disconnect uninstalls the tunnel service and removes Wicked WFP policy.
 ///
 /// UNPROVEN ON WINDOWS and gated off: while
@@ -142,17 +145,24 @@ public sealed class WireGuardTunnelEngine(
                 await RunWireGuardAsync(wireGuardExe, ["/installtunnelservice", configPath], cancellationToken);
                 _installedByUs = true;
 
-                // WireGuard now holds a DPAPI-protected copy; our plaintext
-                // must not linger. Failure to delete fails the connect.
-                DeleteConfigFile(configPath);
-                configPath = null;
+                // v0.8.0 ROOT-CAUSE FIX: /installtunnelservice does NOT copy
+                // the config into a DPAPI store (that is the manager
+                // service). The tunnel service binary path points at THIS
+                // .conf file and reads it from disk at every start. Deleting
+                // it immediately after install (the old code) raced the
+                // service start: service registered/present, config gone,
+                // adapter never created — exactly John's photo error. The
+                // file stays while the tunnel is installed, in the
+                // SYSTEM/Administrators-only ProgramData folder, and is
+                // deleted on disconnect / failed-connect cleanup below.
+                await EnsureTunnelServiceRunningAsync(cancellationToken);
 
-                var luid = await WaitForTunnelLuidAsync(cancellationToken)
-                    ?? throw new InvalidOperationException(
-                        "WireGuard tunnel adapter did not appear within 30s " +
-                        $"(tunnel service present: {TunnelServiceExists() == true}, " +
-                        $"wintun.dll beside wireguard.exe: {WintunBesideWireGuard(wireGuardExe)}). " +
-                        "Refusing to report Connected.");
+                var (adapterPresent, luid) = await WaitForAdapterAsync(cancellationToken);
+                if (!adapterPresent || (useKillSwitch && luid is null))
+                    throw new InvalidOperationException(
+                        "WireGuard tunnel adapter did not appear within 30s. " +
+                        await AdapterDiagnosticsAsync(wireGuardExe, configPath, cancellationToken) +
+                        " Refusing to report Connected.");
                 if (useKillSwitch)
                 {
                     await killSwitch.InstallAsync(
@@ -346,18 +356,22 @@ public sealed class WireGuardTunnelEngine(
                 throw new InvalidOperationException("Home server is already running.");
             EnsureWintunBesideWireGuard(wireGuardExe);
             var configPath = WriteConfigFile(serverConfig, HomeTunnelName);
-            try
-            {
-                await RunWireGuardAsync(wireGuardExe, ["/installtunnelservice", configPath], cancellationToken);
-            }
-            finally { try { DeleteConfigFile(configPath); } catch { /* surfaced below via adapter check */ } }
+            // v0.8.0: config file must stay while the tunnel service is
+            // installed — the service reads it from this path at start
+            // (see ConnectWireGuardAsync). Deleted on stop/failure.
+            await RunWireGuardAsync(wireGuardExe, ["/installtunnelservice", configPath], cancellationToken);
+            await EnsureTunnelServiceRunningAsync(cancellationToken, HomeTunnelName);
             var deadline = DateTimeOffset.UtcNow + AdapterWaitTimeout;
-            while (WfpKillSwitch.TryGetInterfaceLuid(HomeTunnelName) is null)
+            while (WfpKillSwitch.TryGetInterfaceLuid(HomeTunnelName) is null &&
+                   !await WgShowsTunnelAsync(HomeTunnelName, cancellationToken))
             {
                 if (DateTimeOffset.UtcNow > deadline)
                 {
                     try { await RunWireGuardAsync(wireGuardExe, ["/uninstalltunnelservice", HomeTunnelName], CancellationToken.None); } catch { }
-                    throw new InvalidOperationException("Home server adapter did not appear; server not started.");
+                    try { DeleteConfigFile(configPath); } catch { }
+                    throw new InvalidOperationException(
+                        "Home server adapter did not appear; server not started. " +
+                        await AdapterDiagnosticsAsync(wireGuardExe, configPath, cancellationToken, HomeTunnelName));
                 }
                 await Task.Delay(500, cancellationToken);
             }
@@ -378,12 +392,16 @@ public sealed class WireGuardTunnelEngine(
                     ?? throw new InvalidOperationException("wireguard.exe not found; home server may still be running.");
                 await RunWireGuardAsync(wireGuardExe, ["/uninstalltunnelservice", HomeTunnelName], cancellationToken);
             }
+            // Config only deleted after the service is gone (v0.8.0).
+            var staleHomeConfig = ConfigFilePath(HomeTunnelName);
+            if (File.Exists(staleHomeConfig))
+                DeleteConfigFile(staleHomeConfig);
             HomeServerRunning = false;
         }
         finally { _gate.Release(); }
     }
 
-    // v0.7.9: AllowedIPs ::/0 with no IPv6 Address can make the Windows
+    // v0.8.0: AllowedIPs ::/0 with no IPv6 Address can make the Windows
     // tunnel service fail route setup. Add a ULA /128 derived from the
     // IPv4 tunnel address: IPv6 stays blackholed inside the tunnel
     // (leak-safe, server is IPv4-only) and route setup has an address.
@@ -528,7 +546,7 @@ public sealed class WireGuardTunnelEngine(
     // A system WireGuard install already has its own copy (no-op there).
     private static void EnsureWintunBesideWireGuard(string wireGuardExe)
     {
-        if (!OperatingSystem.IsWindows() || WintunBesideWireGuard(wireGuardExe)) return;
+        if (!OperatingSystem.IsWindows()) return;
         var target = Path.Combine(Path.GetDirectoryName(wireGuardExe)!, "wintun.dll");
         foreach (var candidate in new[]
         {
@@ -538,9 +556,24 @@ public sealed class WireGuardTunnelEngine(
         })
         {
             if (!File.Exists(candidate) || new FileInfo(candidate).Length == 0) continue;
-            File.Copy(candidate, target, overwrite: true);
+            // v0.8.0: presence is not correctness. A stale/wrong-arch/
+            // truncated wintun.dll beside wireguard.exe from an earlier
+            // install must not persist forever — always refresh it from
+            // our bundled signature-verified copy when they differ.
+            var same = File.Exists(target)
+                && new FileInfo(target).Length == new FileInfo(candidate).Length;
+            if (!same)
+            {
+                try { File.Copy(candidate, target, overwrite: true); }
+                catch (IOException) when (WintunBesideWireGuard(wireGuardExe))
+                {
+                    // Locked by a still-running tunnel service; the copy
+                    // already there is at least present and non-empty.
+                }
+            }
             return;
         }
+        if (WintunBesideWireGuard(wireGuardExe)) return;
         throw new InvalidOperationException(
             "wintun.dll was not found beside wireguard.exe or the Wicked service; " +
             "the tunnel adapter cannot be created. Reinstall Wicked VPN.");
@@ -572,17 +605,252 @@ public sealed class WireGuardTunnelEngine(
         return endpoints;
     }
 
-    private static async Task<ulong?> WaitForTunnelLuidAsync(CancellationToken cancellationToken)
+    // v0.8.0: adapter proof is not alias-only. The tunnel counts as present
+    // when ANY of: alias resolves to a LUID, a network interface matches the
+    // tunnel name / WireGuard description, or `wg show interfaces` lists it.
+    // LUID (for the kill switch) comes from alias or interface GUID.
+    private static async Task<(bool Present, ulong? Luid)> WaitForAdapterAsync(
+        CancellationToken cancellationToken, string tunnelName = TunnelName)
     {
         var deadline = DateTimeOffset.UtcNow + AdapterWaitTimeout;
         while (true)
         {
-            if (WfpKillSwitch.TryGetInterfaceLuid(TunnelName) is { } luid)
-                return luid;
+            var luid = WfpKillSwitch.TryGetInterfaceLuid(tunnelName)
+                ?? LuidFromNetworkInterfaces(tunnelName);
+            if (luid is not null)
+                return (true, luid);
+            if (await WgShowsTunnelAsync(tunnelName, cancellationToken))
+                return (true, LuidFromNetworkInterfaces(tunnelName));
+            // Service stopped = it failed; do not burn the full 30s.
+            if (QueryTunnelService(tunnelName) is { State: ServiceState.Stopped })
+                return (false, null);
             if (DateTimeOffset.UtcNow > deadline)
-                return null;
+                return (false, null);
             await Task.Delay(500, cancellationToken);
         }
+    }
+
+    private static ulong? LuidFromNetworkInterfaces(string tunnelName)
+    {
+        if (!OperatingSystem.IsWindows())
+            return null;
+        try
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                var matches = string.Equals(nic.Name, tunnelName, StringComparison.OrdinalIgnoreCase)
+                    || nic.Name.StartsWith(tunnelName, StringComparison.OrdinalIgnoreCase)
+                    || nic.Description.Contains("WireGuard", StringComparison.OrdinalIgnoreCase);
+                if (!matches)
+                    continue;
+                if (Guid.TryParse(nic.Id, out var guid) &&
+                    WfpKillSwitch.TryGetInterfaceLuidByGuid(guid) is { } luid)
+                    return luid;
+                if (WfpKillSwitch.TryGetInterfaceLuid(nic.Name) is { } byAlias)
+                    return byAlias;
+            }
+        }
+        catch { /* diagnostics path reports what it can */ }
+        return null;
+    }
+
+    private static async Task<bool> WgShowsTunnelAsync(
+        string tunnelName, CancellationToken cancellationToken)
+    {
+        var wgExe = FindWgExe();
+        if (wgExe is null)
+            return false;
+        try
+        {
+            var output = await RunCaptureAsync(wgExe, ["show", "interfaces"], cancellationToken);
+            return output.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                .Any(name => string.Equals(name, tunnelName, StringComparison.OrdinalIgnoreCase));
+        }
+        catch { return false; }
+    }
+
+    private enum ServiceState { Unknown, Stopped, StartPending, StopPending, Running, Other }
+
+    private sealed record TunnelServiceInfo(
+        ServiceState State, uint Win32ExitCode, uint ServiceSpecificExitCode, uint ProcessId);
+
+    // v0.8.0: presence is not running. Query real state + exit codes, and
+    // explicitly start the service once if install only registered it.
+    private static async Task EnsureTunnelServiceRunningAsync(
+        CancellationToken cancellationToken, string tunnelName = TunnelName)
+    {
+        var deadline = DateTimeOffset.UtcNow + AdapterWaitTimeout;
+        var startAttempted = false;
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var info = QueryTunnelService(tunnelName);
+            if (info is null)
+                return; // adapter wait + diagnostics name the failure
+            switch (info.State)
+            {
+                case ServiceState.Running:
+                    return;
+                case ServiceState.StartPending:
+                    break;
+                case ServiceState.Stopped:
+                    if (startAttempted)
+                        return; // started then died; diagnostics carry exit codes
+                    startAttempted = true;
+                    if (!TryStartTunnelService(tunnelName))
+                        return;
+                    break;
+                default:
+                    break;
+            }
+            await Task.Delay(500, cancellationToken);
+        }
+    }
+
+    private static TunnelServiceInfo? QueryTunnelService(string tunnelName)
+    {
+        if (!OperatingSystem.IsWindows())
+            return null;
+        var manager = OpenSCManagerW(null, null, ScManagerConnect);
+        if (manager == IntPtr.Zero)
+            return null;
+        try
+        {
+            var service = OpenServiceW(manager, "WireGuardTunnel$" + tunnelName, ServiceQueryStatus);
+            if (service == IntPtr.Zero)
+                return null;
+            try
+            {
+                var status = new ServiceStatusProcess();
+                var size = Marshal.SizeOf<ServiceStatusProcess>();
+                var buffer = Marshal.AllocHGlobal(size);
+                try
+                {
+                    if (!QueryServiceStatusEx(service, ScStatusProcessInfo, buffer, size, out _))
+                        return new TunnelServiceInfo(ServiceState.Unknown, 0, 0, 0);
+                    status = Marshal.PtrToStructure<ServiceStatusProcess>(buffer);
+                }
+                finally { Marshal.FreeHGlobal(buffer); }
+                var state = status.CurrentState switch
+                {
+                    1 => ServiceState.Stopped,
+                    2 => ServiceState.StartPending,
+                    3 => ServiceState.StopPending,
+                    4 => ServiceState.Running,
+                    _ => ServiceState.Other
+                };
+                return new TunnelServiceInfo(
+                    state, status.Win32ExitCode, status.ServiceSpecificExitCode, status.ProcessId);
+            }
+            finally { CloseServiceHandle(service); }
+        }
+        finally { CloseServiceHandle(manager); }
+    }
+
+    private static bool TryStartTunnelService(string tunnelName)
+    {
+        if (!OperatingSystem.IsWindows())
+            return false;
+        var manager = OpenSCManagerW(null, null, ScManagerConnect);
+        if (manager == IntPtr.Zero)
+            return false;
+        try
+        {
+            var service = OpenServiceW(
+                manager, "WireGuardTunnel$" + tunnelName, ServiceQueryStatus | ServiceStart);
+            if (service == IntPtr.Zero)
+                return false;
+            try
+            {
+                // 1056 = already running counts as started.
+                return StartServiceW(service, 0, IntPtr.Zero)
+                    || Marshal.GetLastWin32Error() == ErrorServiceAlreadyRunning;
+            }
+            finally { CloseServiceHandle(service); }
+        }
+        finally { CloseServiceHandle(manager); }
+    }
+
+    // Exact, secret-free diagnostics for the adapter failure: service state
+    // and exit codes, config presence, wintun size, wg interface names,
+    // matching adapter names, and the tail of WireGuard's own log
+    // (/dumplog) with keys/account numbers stripped.
+    private static async Task<string> AdapterDiagnosticsAsync(
+        string wireGuardExe, string? configPath, CancellationToken cancellationToken,
+        string tunnelName = TunnelName)
+    {
+        var info = QueryTunnelService(tunnelName);
+        var wintunPath = Path.Combine(Path.GetDirectoryName(wireGuardExe)!, "wintun.dll");
+        var wintun = File.Exists(wintunPath) ? new FileInfo(wintunPath).Length + " bytes" : "missing";
+        var adapters = MatchingAdapterNames(tunnelName);
+        var wgInterfaces = await WgInterfaceNamesAsync(cancellationToken);
+        var logTail = await WireGuardLogTailAsync(wireGuardExe, cancellationToken);
+        return "(tunnel service present: " + (TunnelServiceExists(tunnelName) == true)
+            + ", state: " + (info?.State.ToString() ?? "unknown")
+            + ", win32 exit: " + (info?.Win32ExitCode.ToString() ?? "?")
+            + ", service exit: " + (info?.ServiceSpecificExitCode.ToString() ?? "?")
+            + ", config file present: " + (configPath is not null && File.Exists(configPath))
+            + ", wintun.dll beside wireguard.exe: " + wintun
+            + ", wg interfaces: " + (wgInterfaces.Length > 0 ? wgInterfaces : "none")
+            + ", matching adapters: " + (adapters.Length > 0 ? adapters : "none")
+            + (logTail.Length > 0 ? ", wireguard log: " + logTail : "")
+            + ").";
+    }
+
+    private static string MatchingAdapterNames(string tunnelName)
+    {
+        if (!OperatingSystem.IsWindows())
+            return "";
+        try
+        {
+            return string.Join(", ", NetworkInterface.GetAllNetworkInterfaces()
+                .Where(nic => nic.Name.Contains(tunnelName, StringComparison.OrdinalIgnoreCase)
+                    || nic.Description.Contains("WireGuard", StringComparison.OrdinalIgnoreCase)
+                    || nic.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase))
+                .Select(nic => nic.Name + " [" + nic.OperationalStatus + "]")
+                .Take(6));
+        }
+        catch { return ""; }
+    }
+
+    private static async Task<string> WgInterfaceNamesAsync(CancellationToken cancellationToken)
+    {
+        var wgExe = FindWgExe();
+        if (wgExe is null)
+            return "wg.exe missing";
+        try
+        {
+            var output = await RunCaptureAsync(wgExe, ["show", "interfaces"], cancellationToken);
+            return SanitizeDiagnostic(output.Trim(), 120);
+        }
+        catch { return ""; }
+    }
+
+    private static async Task<string> WireGuardLogTailAsync(
+        string wireGuardExe, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            var output = await RunCaptureAsync(wireGuardExe, ["/dumplog"], timeout.Token);
+            var lines = output.Split('\n')
+                .Select(line => line.Trim())
+                .Where(line => line.Length > 0)
+                .TakeLast(4);
+            return SanitizeDiagnostic(string.Join(" | ", lines), 500);
+        }
+        catch { return ""; }
+    }
+
+    // Strip anything secret-shaped before diagnostics reach the UI/log:
+    // 44-char base64 keys, long digit runs (account numbers), control chars.
+    private static string SanitizeDiagnostic(string text, int maxLength)
+    {
+        var cleaned = System.Text.RegularExpressions.Regex.Replace(
+            text, @"[A-Za-z0-9+/]{43}=", "[key]");
+        cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"\d{12,}", "[number]");
+        cleaned = new string(cleaned.Where(c => !char.IsControl(c)).ToArray());
+        return cleaned.Length <= maxLength ? cleaned : cleaned[^maxLength..];
     }
 
     private static string ConfigFilePath(string tunnelName = TunnelName)
@@ -743,7 +1011,24 @@ public sealed class WireGuardTunnelEngine(
 
     private const uint ScManagerConnect = 0x0001;
     private const uint ServiceQueryStatus = 0x0004;
+    private const uint ServiceStart = 0x0010;
+    private const int ScStatusProcessInfo = 0;
     private const int ErrorServiceDoesNotExist = 1060;
+    private const int ErrorServiceAlreadyRunning = 1056;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceStatusProcess
+    {
+        public uint ServiceType;
+        public uint CurrentState;
+        public uint ControlsAccepted;
+        public uint Win32ExitCode;
+        public uint ServiceSpecificExitCode;
+        public uint CheckPoint;
+        public uint WaitHint;
+        public uint ProcessId;
+        public uint ServiceFlags;
+    }
 
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr OpenSCManagerW(string? machineName, string? databaseName, uint desiredAccess);
@@ -753,6 +1038,13 @@ public sealed class WireGuardTunnelEngine(
 
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool CloseServiceHandle(IntPtr handle);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool QueryServiceStatusEx(
+        IntPtr service, int infoLevel, IntPtr buffer, int bufferSize, out int bytesNeeded);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool StartServiceW(IntPtr service, int numServiceArgs, IntPtr serviceArgVectors);
 }
 
 public sealed class WireGuardHandshakeException(string message) : InvalidOperationException(message);
