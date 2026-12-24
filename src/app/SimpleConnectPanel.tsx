@@ -58,7 +58,7 @@ export function SimpleConnectPanel({ lang, onConnected, killOptIn, initialError 
       const before = await lookupIp();
       setStep(ts(lang, "stepConnect"));
       let acct = ""; // no account input in main flow — auto-create silently
-      // v0.8.1: re-check saved state at tap time. The mount-time check
+      // v0.8.2: re-check saved state at tap time. The mount-time check
       // races the button; creating on a stale false overwrote a saved
       // (possibly granted) account with a fresh 7-day trial.
       let savedNow = accountSaved;

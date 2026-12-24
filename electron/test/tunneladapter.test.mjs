@@ -18,4 +18,4 @@ test("adapter wait 30s with exact diagnostics, never fake Connected",()=>{
 test("no stale account-number text in main flow",()=>{
  for(const s of [app,simple,pipe]) assert.doesNotMatch(s,/Enter your (16-digit|account number)/);
  assert.match(simple,/no account number to type/);});
-test("version 0.8.1",()=>{assert.match(app,/v0\.8\.1/);});
+test("version 0.8.2",()=>{assert.match(app,/v0\.8\.2/);});

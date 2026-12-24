@@ -130,7 +130,7 @@ public sealed class WireGuardTunnelEngine(
                 // Resolve the gateway before lockdown; the kill switch opens
                 // no DNS exception, so a hostname endpoint must already be
                 // pinned to addresses here.
-                // v0.8.1: gateway pinning is only for the kill switch.
+                // v0.8.2: gateway pinning is only for the kill switch.
                 // Resolving/validating it unconditionally could fail a
                 // plain connect (hostname endpoints, >4 addresses) even
                 // though WireGuard itself would have connected fine.
@@ -358,7 +358,7 @@ public sealed class WireGuardTunnelEngine(
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            // v0.8.1: self-heal a stale home tunnel like the client
+            // v0.8.2: self-heal a stale home tunnel like the client
             // path, instead of bricking home-start until manual cleanup.
             if (TunnelServiceExists(HomeTunnelName) == true)
             {
@@ -441,7 +441,7 @@ public sealed class WireGuardTunnelEngine(
         if (!config.Contains("::/0") ||
             System.Text.RegularExpressions.Regex.IsMatch(config, @"(?im)^\s*Address\s*=.*:"))
             return config;
-        // v0.8.1: any IPv4 /32 tunnel address, not only 10.8.0.x.
+        // v0.8.2: any IPv4 /32 tunnel address, not only 10.8.0.x.
         var m = System.Text.RegularExpressions.Regex.Match(config,
             @"(?im)^\s*Address\s*=\s*(?:\d{1,3}\.){3}(\d{1,3})/32");
         if (!m.Success) return config;
@@ -502,7 +502,7 @@ public sealed class WireGuardTunnelEngine(
     /// UI reconnect logic (toggle, off by default) can act.</summary>
     public async Task<ConnectionStatus> RefreshStatusAsync(CancellationToken ct)
     {
-        // v0.8.1: reconcile after a WickedCore restart/reboot. The tunnel
+        // v0.8.2: reconcile after a WickedCore restart/reboot. The tunnel
         // service is persistent; in-memory phase is not. If our tunnel
         // service exists and wg shows a fresh handshake, it IS connected
         // even though this process did not start it — UI must not claim
@@ -623,7 +623,7 @@ public sealed class WireGuardTunnelEngine(
             // truncated wintun.dll beside wireguard.exe from an earlier
             // install must not persist forever — always refresh it from
             // our bundled signature-verified copy when they differ.
-            // v0.8.1: length equality is not correctness — always
+            // v0.8.2: length equality is not correctness — always
             // overwrite from the bundled verified copy.
             try { File.Copy(candidate, target, overwrite: true); }
             catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException)
@@ -699,7 +699,7 @@ public sealed class WireGuardTunnelEngine(
         {
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
             {
-                // v0.8.1: EXACT alias only. Matching any WireGuard NIC
+                // v0.8.2: EXACT alias only. Matching any WireGuard NIC
                 // let Mullvad's adapter satisfy our adapter wait (wrong
                 // LUID, handshake budget burned) before ours existed.
                 var matches = string.Equals(nic.Name, tunnelName, StringComparison.OrdinalIgnoreCase);
