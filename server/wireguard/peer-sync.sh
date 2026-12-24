@@ -49,7 +49,7 @@ const plan = JSON.parse(process.env.PLAN);
 NODE
 wg-quick save "$IFACE"
 # Report live peer count so /directory peers is real, not a startup snapshot.
-peers=$(wg show "$IFACE" peers 2>/dev/null | tr " " "\n" | grep -c . || true) # v0.8.2: wg prints all peer keys on ONE line; counting lines always gave 0/1
+peers=$(wg show "$IFACE" peers 2>/dev/null | tr " " "\n" | grep -c . || true) # v0.8.3: wg prints all peer keys on ONE line; counting lines always gave 0/1
 curl -fsS --max-time 5 -X POST "$BACKEND/admin/server-health" \
   -H "x-admin-token: $ADMIN_TOKEN" -H 'content-type: application/json' \
   -d "{\"serverId\":\"$SERVER_ID\",\"up\":true,\"loadPct\":0,\"peers\":${peers:-0}}" >/dev/null 2>&1 || true
