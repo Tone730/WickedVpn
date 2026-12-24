@@ -6,7 +6,7 @@ const engine = read("service/Wicked.Core/Engine/WireGuardTunnelEngine.cs"),
   nsh = read("build/installer.nsh"),
   pkg = JSON.parse(read("package.json"));
 
-test("v0.8.1 root cause: config file is NOT deleted right after installtunnelservice", () => {
+test("v0.8.2 root cause: config file is NOT deleted right after installtunnelservice", () => {
   // The tunnel service reads the .conf from disk at start; deleting it
   // immediately raced startup -> service present, adapter never appears.
   const install = engine.indexOf('"/installtunnelservice", configPath');
@@ -49,8 +49,8 @@ test("wintun.dll always refreshed beside wireguard.exe (engine + installer)", ()
   assert.match(nsh, /always overwrite/);
 });
 
-test("version 0.8.1 distinguishable", () => {
-  assert.equal(pkg.version, "0.8.1");
-  assert.match(read("src/app/App.tsx"), /v0\.8\.1/);
-  assert.match(read("src/lib/milestone.ts"), /RELEASE_LEDGER=\[\{v:"0\.8\.1"/);
+test("version 0.8.2 distinguishable", () => {
+  assert.equal(pkg.version, "0.8.2");
+  assert.match(read("src/app/App.tsx"), /v0\.8\.2/);
+  assert.match(read("src/lib/milestone.ts"), /RELEASE_LEDGER=\[\{v:"0\.8\.2"/);
 });

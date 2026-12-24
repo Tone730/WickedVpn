@@ -83,7 +83,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.8.1",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.8.2",
     accounts: store.accounts.size, directorySample: !(store.servers??[]).some(x=>x.enabled&&x.host&&x.wgPublicKey),
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -641,7 +641,7 @@ export function recordSecurityEvent(store, { kind, ip = "unknown", userId = null
   let alert = null, locked = false;
   if (ev.kind === "honeypot") alert = securityAlert(store, "honeypot", `ip:${ipHash} ${ev.detail}`, now);
   else if (ev.kind === "token-tamper") alert = securityAlert(store, "token-tamper", `ip:${ipHash} user:${ev.userId ?? "?"}`, now);
-  // v0.8.1: access-denied (expired trial / no plan) and rate-limit are
+  // v0.8.2: access-denied (expired trial / no plan) and rate-limit are
   // legitimate CONNECT retries, not attacks — locking the owner out for
   // retrying a broken connect punishes the wrong person. Alert only.
   const lockable = !["access-denied", "rate-limit"].includes(ev.kind);
@@ -1317,7 +1317,7 @@ export const DATA_INVENTORY = [
 ];
 export function transparencyReport(store, now = Date.now()){
   pruneStore(store, now);
-  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.8.1",
+  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.8.2",
     claim:"No activity logs: no traffic, destinations, DNS queries, source IPs, or connection timestamps are collected. This is a design statement, not yet an independent audit.",
     audited:false, ramOnlyServers:"required for production servers (server/ram-only/check.sh); no production server exists yet",
     accounts:store.accounts.size, legalRequestsReceived:store.legalRequests?.length ?? 0,

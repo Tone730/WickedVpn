@@ -1,6 +1,6 @@
 # Go-live: what is real now vs what still gates selling
 
-Updated v0.8.1 (2026-12-24). The first real Wicked server IS live:
+Updated v0.8.2 (2026-12-24). The first real Wicked server IS live:
 IONOS VPS, WireGuard UDP 51820, backend + Caddy HTTPS, peer-sync every
 10s. CONNECT auto-provisions an anonymous account and tunnels to it —
 no config file, account number, or commands for the user.
@@ -9,7 +9,7 @@ no config file, account number, or commands for the user.
 1. Install + CONNECT proof on John's PC: handshake, IP pin moves,
    browsing/speeds, clean DISCONNECT, Mullvad benchmark. Keep Mullvad
    until this passes. (v0.8.0 fixed the config-deletion root cause;
-   v0.8.1 batch-fixed the pre-install audit findings.)
+   v0.8.2 batch-fixed the pre-install audit findings.)
 2. Kill switch proof on Windows — experimental opt-in, OFF by default.
 3. Payments (Stripe/PayPal + test purchase), code signing, lawyer
    review, independent audit — before charging anyone.
