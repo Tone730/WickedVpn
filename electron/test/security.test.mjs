@@ -57,7 +57,7 @@ test("alert dedupe bumps count instead of spamming", () => {
   assert.equal(feed.alerts.length, 1); assert.equal(feed.alerts[0].count, 3);
 });
 
-test("v0.8.5 legit CONNECT retries never lock the owner out", () => {
+test("v0.8.6 legit CONNECT retries never lock the owner out", () => {
   const s = createStore(); let r;
   for (let i = 0; i < SECURITY.threshold + 3; i++)
     r = recordSecurityEvent(s, { kind:"access-denied", ip:"5.6.7.8", detail:"no plan" });

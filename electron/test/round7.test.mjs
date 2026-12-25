@@ -23,7 +23,7 @@ test("stale tunnel self-heal",()=>{
   assert.ok(eng.includes("self-heal") && eng.includes('"/uninstalltunnelservice", TunnelName'));
   assert.ok(!eng.includes("A WireGuard tunnel session already exists"));
 });
-test("primary button always visible, DISCONNECT while connected (v0.8.5)",()=>{
+test("primary button always visible, DISCONNECT while connected (v0.8.6)",()=>{
   // Hiding DISCONNECT while the sheet was open left John with only a
   // "Connect automatically" button that re-provisioned over the tunnel.
   assert.ok(!app.includes("{!showFree&&<button"));

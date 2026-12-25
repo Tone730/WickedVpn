@@ -92,6 +92,12 @@
 !macroend
 
 !macro customUnInstall
+  ; v0.8.6: remove the Start-with-Windows login item (Electron writes
+  ; HKCU Run value named after the product) so uninstall leaves no
+  ; stale entry pointing at deleted files. Current user context.
+  SetShellVarContext current
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "WICKED VPN"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.WICKED VPN"
   ; v0.8.5: remove tunnel services + private-key config too. Leaving
   ; them orphaned a live tunnel auto-starting against deleted binaries.
   DetailPrint "Removing Wicked tunnels..."
