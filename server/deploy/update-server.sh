@@ -96,6 +96,7 @@ printf '%s {\n reverse_proxy 127.0.0.1:8080\n}\n' "$SSLIP_HOST" > /etc/caddy/Cad
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; then
   ufw allow 80/tcp comment 'Wicked HTTPS cert' || true
   ufw allow 443/tcp comment 'Wicked backend HTTPS' || true
+  ufw allow "$(wg show wg0 listen-port)/udp" comment 'Wicked WireGuard' || true
 fi
 systemctl daemon-reload
 systemctl enable --now wicked-backend wicked-sync.timer caddy
@@ -120,4 +121,7 @@ else
   echo "WARNING: https://$SSLIP_HOST/health did not answer — open ports 80+443 TCP in your host panel, then re-run this script. The app cannot provision until HTTPS works."
 fi
 echo "Your Wicked account number (type once in the app): $(cat "$OWNER_FILE")"
+echo "IMPORTANT: open UDP $(wg show wg0 listen-port) inbound in your VPS CLOUD firewall panel."
+echo "IONOS hardware firewall allows only TCP 22/80/443/8443/8447 by default —"
+echo "without a UDP $(wg show wg0 listen-port) rule, CONNECT handshakes time out even though HTTPS works."
 echo "Then in WickedVpn: CONNECT -> Wicked server automatic -> Connect automatically."

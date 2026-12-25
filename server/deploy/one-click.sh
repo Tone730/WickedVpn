@@ -48,5 +48,6 @@ systemctl is-active --quiet wg-quick@wg0
 wg show wg0 >/dev/null
 echo "Backend health: OK"
 echo "WireGuard: active on UDP $PORT."
-echo "Open UDP $PORT in the VPS/cloud firewall. Host firewall rules were not globally replaced."
+echo "REQUIRED: open UDP $PORT inbound in the VPS CLOUD firewall panel."
+echo "IONOS allows only TCP 22/80/443/8443/8447 by default; without UDP $PORT the tunnel handshake times out."
 bash "$SCRIPT_DIR/deploy/update-server.sh"

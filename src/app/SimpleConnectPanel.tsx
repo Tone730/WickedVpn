@@ -9,8 +9,9 @@ import { WICKED_BACKEND, validNewAccount, recoveryAction } from "../lib/round2";
 // automatic. No config/home/Tor choices here; extra connections are
 // extra features buried in Advanced. Account entered once, vaulted in
 // the service, remembered forever after.
-export function SimpleConnectPanel({ lang, onConnected, killOptIn, initialError }: {
-  lang: Lang; onConnected: (kind: string) => void; killOptIn?: boolean; initialError?: string;
+export function SimpleConnectPanel({ lang, onConnected, onDisconnected, connected, killOptIn, initialError }: {
+  lang: Lang; onConnected: (kind: string) => void; onDisconnected?: () => void;
+  connected?: boolean; killOptIn?: boolean; initialError?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState("");
@@ -43,22 +44,47 @@ export function SimpleConnectPanel({ lang, onConnected, killOptIn, initialError 
       if (i < 4) await new Promise(r => setTimeout(r, 2000));
     }
     if (!after) { setMsg(ts(lang, "ipUnknown")); return; }
-    try { if (before) localStorage.setItem("wicked.ipBefore", JSON.stringify(before));
+    // v0.8.5: before-IP is only valid captured while DISCONNECTED. If it
+    // equals the exit IP it was captured after connect (exit treated as
+    // "real") — never overwrite the stored real IP with it, and never
+    // show a false red error while Connected+Protected. Fall back to the
+    // stored before-IP; equal/absent means move unproven, not failed.
+    let storedBefore: IpInfo | null = null;
+    try { storedBefore = JSON.parse(localStorage.getItem("wicked.ipBefore") || "null"); } catch { /* none */ }
+    const validBefore = before && before.ip !== after.ip ? before
+      : storedBefore && storedBefore.ip !== after.ip ? storedBefore : null;
+    try { if (validBefore) localStorage.setItem("wicked.ipBefore", JSON.stringify(validBefore));
       localStorage.setItem("wicked.ipAfter", JSON.stringify(after));
       window.dispatchEvent(new CustomEvent("wicked-ip")); } catch { /* map just stays */ }
-    const v = tunnelHealth({ beforeIp: before?.ip ?? null, afterIp: after.ip, afterCountry: after.country });
+    const v = tunnelHealth({ beforeIp: validBefore?.ip ?? null, afterIp: after.ip, afterCountry: after.country });
+    setFailed(false);
     setMsg(v.verdict === "protected" ? `${ts(lang, "ipMoved")} ${after.ip} (${after.city}, ${after.country})`
-      : `${ts(lang, "ipSame")} ${after.ip} (${after.city}, ${after.country})`);
+      : `${ts(lang, "ipExitOnly")} ${after.ip} (${after.city}, ${after.country}). ${ts(lang, "ipSame")}`);
+  };
+
+  const disconnect = async () => {
+    setBusy(true); setMsg(""); setFailed(false);
+    try {
+      // Always-uninstall path: stops the tunnel service even after an
+      // app/service restart. One tap, no reconnect afterwards.
+      const r = await (d()?.disconnect?.() ?? d()?.simpleDisconnect?.());
+      if (r && r.success === false) throw Object.assign(new Error(r.errorCode || "failed"), { code: r.errorCode });
+      setMsg(ts(lang, "disconnectedMsg"));
+      onDisconnected?.();
+    } catch (e: any) {
+      setMsg(plainError(e?.code, lang)); setFailed(true);
+    } finally { setBusy(false); setStep(""); }
   };
 
   const wicked = async () => {
+    if (connected) { await disconnect(); return; } // never re-provision over a live tunnel
     setBusy(true); setMsg(""); setFailed(false);
     try {
       if (!d()?.provisionConnect) throw Object.assign(new Error("bridge"), { code: "SERVICE_UNAVAILABLE" });
       const before = await lookupIp();
       setStep(ts(lang, "stepConnect"));
       let acct = ""; // no account input in main flow — auto-create silently
-      // v0.8.3: re-check saved state at tap time. The mount-time check
+      // v0.8.5: re-check saved state at tap time. The mount-time check
       // races the button; creating on a stale false overwrote a saved
       // (possibly granted) account with a fresh 7-day trial.
       let savedNow = accountSaved;
@@ -90,12 +116,13 @@ export function SimpleConnectPanel({ lang, onConnected, killOptIn, initialError 
     <b style={{ fontSize: 17 }}>{ts(lang, "wicked")}</b>
     <small>{ts(lang, "wickedBody")}</small>
     {step && <small role="status">⏳ {step}</small>}
-    {msg && <div role="alert" style={{ border: "1px solid #e5484d", borderRadius: 8,
+    {msg && <div role="alert" style={{ border: `1px solid ${failed ? "#e5484d" : "#3fb950"}`, borderRadius: 8,
       padding: "10px 12px", fontSize: 15 }}>{msg}
-      {failed && <button className="outline" style={{ marginLeft: 10 }} disabled={busy}
+      {failed && !connected && <button className="outline" style={{ marginLeft: 10 }} disabled={busy}
         onClick={() => void wicked()}>{ts(lang, "retry")}</button>}</div>}
-    {accountSaved && <small>{ts(lang, "accountSaved")}</small>}
-    <button className="connectbtn" disabled={busy} onClick={() => void wicked()}>
-      {busy ? ts(lang, "working") : ts(lang, "wickedBtn")}</button>
+    {accountSaved && !connected && <small>{ts(lang, "accountSaved")}</small>}
+    <button className={connected ? "connectbtn disconnectbtn" : "connectbtn"} disabled={busy}
+      onClick={() => void (connected ? disconnect() : wicked())}>
+      {busy ? ts(lang, "working") : connected ? ts(lang, "disconnectBtn") : ts(lang, "wickedBtn")}</button>
   </div>;
 }

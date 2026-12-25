@@ -92,7 +92,7 @@
 !macroend
 
 !macro customUnInstall
-  ; v0.8.3: remove tunnel services + private-key config too. Leaving
+  ; v0.8.5: remove tunnel services + private-key config too. Leaving
   ; them orphaned a live tunnel auto-starting against deleted binaries.
   DetailPrint "Removing Wicked tunnels..."
   IfFileExists "$INSTDIR\resources\service\wireguard\wireguard.exe" 0 wickedTunnelCleanupDone

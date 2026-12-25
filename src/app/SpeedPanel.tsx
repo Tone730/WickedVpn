@@ -30,14 +30,17 @@ export function SpeedPanel({ lang, connected, traffic }:
     else setRates({ downMbps: 0, upMbps: 0 });
     prev.current = cur;
   }, [traffic.rx, traffic.tx, connected]);
-  const measurePing = async (n = 5) => {
+  const measurePing = async (n = 8) => {
+    // HTTPS response time to the backend (TCP+TLS+HTTP through the
+    // tunnel), NOT ICMP/game ping. First fetch is warmup (cold TLS)
+    // and discarded so it cannot inflate the average.
     const samples: number[] = [];
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i <= n; i++) {
       const t0 = performance.now();
       const r = await fetch(`${WICKED_BACKEND}/ping`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
       if (!r.ok) throw new Error(String(r.status));
       await r.json().catch(() => null);
-      samples.push(performance.now() - t0);
+      if (i > 0) samples.push(performance.now() - t0);
     }
     const stats = pingStats(samples);
     setPing(stats);
@@ -51,13 +54,13 @@ export function SpeedPanel({ lang, connected, traffic }:
     return j;
   };
   useEffect(() => { // one honest snapshot on open; refresh is manual
-    void (async () => { try { await measurePing(3); } catch { /* shown as — */ }
+    void (async () => { try { await measurePing(5); } catch { /* shown as — */ }
       try { await fetchLoad(); } catch { /* shown as unknown */ } })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const refresh = async () => {
     setBusy("refresh"); setMsg("");
-    try { await measurePing(5); await fetchLoad(); }
+    try { await measurePing(8); await fetchLoad(); }
     catch { setMsg(L("Server unreachable — check connection, retry.", "Servidor inalcanzable — revisa la conexión y reintenta.")); }
     finally { setBusy(""); }
   };
@@ -65,14 +68,14 @@ export function SpeedPanel({ lang, connected, traffic }:
     setBusy("full"); setMsg(L("Testing ping, download and upload against your Wicked server…",
       "Probando ping, descarga y subida contra tu servidor Wicked…"));
     try {
-      const stats = await measurePing(5);
+      const stats = await measurePing(8);
       const t1 = performance.now();
-      const rd = await fetch(`${WICKED_BACKEND}/speedtest?bytes=3000000`,
+      const rd = await fetch(`${WICKED_BACKEND}/speedtest?bytes=10000000`,
         { cache: "no-store", signal: AbortSignal.timeout(30000) });
       if (!rd.ok) throw new Error(String(rd.status));
       const buf = await rd.arrayBuffer();
       const down = mbps(buf.byteLength, performance.now() - t1);
-      const payload = new Uint8Array(1_000_000);
+      const payload = new Uint8Array(4_000_000);
       for (let i = 0; i < payload.length; i += 4096) payload[i] = i & 255;
       const t2 = performance.now();
       const ru = await fetch(`${WICKED_BACKEND}/speedtest/upload`, { method: "POST",
@@ -80,11 +83,11 @@ export function SpeedPanel({ lang, connected, traffic }:
       if (!ru.ok) throw new Error(String(ru.status));
       const uj = await ru.json().catch(() => ({}));
       const up = mbps(Number(uj.bytes) || payload.length, performance.now() - t2);
-      const run: SpeedRun = { at: Date.now(), down, up, ping: stats?.avg ?? 0, jitter: stats?.jitter ?? 0 };
+      const run: SpeedRun = { at: Date.now(), down, up, ping: stats?.median ?? 0, jitter: stats?.jitter ?? 0 };
       const next = pushHistory(history, run);
       setHistory(next);
       try { localStorage.setItem("wicked.speedHistory", JSON.stringify(next)); } catch { /* private mode */ }
-      setMsg(`↓ ${down} Mbps · ↑ ${up} Mbps · ${run.ping} ms — ${gamingVerdict(stats?.avg ?? null, stats?.jitter ?? null, es)}`);
+      setMsg(`↓ ${down} Mbps · ↑ ${up} Mbps · ${run.ping} ms — ${gamingVerdict(stats?.median ?? null, stats?.jitter ?? null, es)}`);
       try { await fetchLoad(); } catch { /* load stays */ }
     } catch { setMsg(L("Speed test failed — server unreachable. Check connection, retry.",
       "Prueba falló — servidor inalcanzable. Revisa la conexión y reintenta.")); }
@@ -101,7 +104,7 @@ export function SpeedPanel({ lang, connected, traffic }:
   return <section className="module speed-panel">
     <div className="module-title"><div>
       <h2><Gauge size={17} /> {L("Network & connection speed", "Velocidad de red y conexión")}</h2>
-      <p>{L("Live tunnel rates, ping, jitter and server load — measured, never estimated.",
+      <p>{L("Live tunnel rates from WireGuard counters. Response = HTTPS to your Wicked server (not ICMP). Speed test = single stream to that server only, 10 MB down / 4 MB up — short-test numbers, not your line max.",
         "Tasas del túnel en vivo, ping, jitter y carga del servidor — medido, nunca estimado.")}</p>
     </div><span className="data-tag">{connected ? "LIVE" : L("NOT CONNECTED", "NO CONECTADO")}</span></div>
     <div className="speed-grid">
@@ -111,15 +114,15 @@ export function SpeedPanel({ lang, connected, traffic }:
       {card(<ArrowUp size={16} />, L("Upload (live)", "Subida (en vivo)"),
         connected ? formatRate(rates.upMbps) : "—",
         connected ? `↑ ${(traffic.tx / 1048576).toFixed(2)} MB ${L("total", "total")}` : L("connect to measure", "conecta para medir"))}
-      {card(<Timer size={16} />, L("Ping / jitter", "Ping / jitter"),
-        ping ? `${ping.avg} ms` : "—",
-        ping ? `${L("jitter", "jitter")} ${ping.jitter} ms · ${ping.min}–${ping.max} ms` : L("not measured yet", "aún sin medir"))}
+      {card(<Timer size={16} />, L("Server response (HTTPS)", "Respuesta del servidor (HTTPS)"),
+        ping ? `${ping.median} ms` : "—",
+        ping ? `${L("median", "mediana")} · ${L("jitter", "jitter")} ${ping.jitter} ms · ${ping.min}–${ping.max} ms · ${L("not ICMP/game ping", "no es ping ICMP/de juego")}` : L("not measured yet", "aún sin medir"))}
       {card(<Server size={16} />, L("Server load", "Carga del servidor"),
         load ? `${load.loadPct}%` : "—",
-        load ? `${loadVerdict(load.loadPct, es)} · ${load.peers ?? 0} ${L("peers", "pares")}` : L("unknown", "desconocida"))}
+        load ? `${loadVerdict(load.loadPct, es)} · ${load.peers ?? 0} ${L("peer records (not live users)", "registros de pares (no usuarios en vivo)")}` : L("unknown", "desconocida"))}
     </div>
     <div className="speed-meta">
-      <span><Gamepad2 size={14} /> {gamingVerdict(ping?.avg ?? null, ping?.jitter ?? null, es)}</span>
+      <span><Gamepad2 size={14} /> {gamingVerdict(ping?.median ?? null, ping?.jitter ?? null, es) + L(" (from HTTPS response — in-game ping will differ)", " (desde respuesta HTTPS — el ping en juego será distinto)")}</span>
       <span className={connected && !fresh ? "speed-warn" : ""}>
         {connected ? handshakeAge(traffic.hs, Date.now(), es) +
           (!fresh ? L(" — stale, tunnel may be dead. Reconnect.", " — viejo, el túnel puede estar caído. Reconecta.") : "")
