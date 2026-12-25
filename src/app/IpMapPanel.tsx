@@ -5,6 +5,8 @@ import { LOCATION_COORDS } from "../lib/enhance3";
 import { LAND_DOTS, projectMap, mapArc } from "../lib/worldmap";
 import { FREE_LOCATIONS, FREE_LOCATION_PROVIDERS, FREE_LOCATION_NOTE, NO_PIN_FREE, locationsByProvider, type FreeLocation } from "../lib/freelocations";
 import { easeZoom, motionEnabled } from "../lib/vfx";
+import { MaskedIp, useReveal } from "./MaskedIp";
+import { exitIsRealIp } from "../lib/ip-privacy";
 import { IP_LOOKUP_ENDPOINTS, IP_LOOKUP_PRIVACY_NOTE, parseIpLookup, pinFor,
   ipHideVerdict, locationMatch, privacyVerdict, fastestServer, speedTuning,
   EXTRA_METHODS, parseProxyUri, t7, type IpInfo } from "../lib/ipmap";
@@ -39,6 +41,8 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
     requestAnimationFrame(tick);
   }, []);
   const [provider, setProvider] = useState("all");
+  const [realRevealed, toggleRealReveal] = useReveal(); // v0.8.6 real IP/location hidden until click
+  const [copied, setCopied] = useState(false);
   const [pickedFree, setPickedFree] = useState<FreeLocation | null>(null); // 1 = whole world, offline landmass map (no tiles)
   const prevPhase = useRef(phase);
 
@@ -100,7 +104,7 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
     <section className="module"><div className="module-title"><div>
       <h2><MapPin size={17}/> {t7(lang, "title")}</h2>
       <p>{connected ? "Connected — pin shows where your exit IP is located." : "Not connected — pin shows your real IP location. Connect, then check again to see it move."}</p></div>
-      <span className="data-tag">{after ? `EXIT: ${after.city.toUpperCase()}, ${after.countryCode}` : "NOT CHECKED"}</span></div>
+      <span className="data-tag">{after && connected && !exitIsRealIp({ connected, exitIp: after.ip, realIp: realBefore?.ip }) ? `EXIT: ${after.city.toUpperCase()}, ${after.countryCode}` : after ? (lang === "es" ? "IP REAL OCULTA" : "REAL IP HIDDEN") : "NOT CHECKED"}</span></div>
       {(() => { const focus = (connected ? aPin ?? pPin : bPin ?? aPin) ?? pPin ?? { x: 50, y: 25 };
         const w = 100 / zoom, h = 50 / zoom;
         const vx = Math.max(0, Math.min(100 - w, focus.x - w / 2));
@@ -125,7 +129,7 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
           {pPin && <circle cx={pPin.x} cy={pPin.y} r="1.6" fill="none" stroke="#d29922" strokeWidth=".45">
             <title>Selected: {picked!.city}, {picked!.country}</title></circle>}
           {bPin && <g><circle cx={bPin.x} cy={bPin.y} r="1.15" fill="#8b949e" stroke="#fff" strokeWidth=".25"/>
-            <text x={bPin.x + 1.7} y={bPin.y + .8} fontSize="2.3" fill="#fff">{realBefore!.city} (real)</text></g>}
+            <text x={bPin.x + 1.7} y={bPin.y + .8} fontSize="2.3" fill="#fff">{realRevealed ? `${realBefore!.city} (real)` : (lang === "es" ? "Real (oculto)" : "Real (hidden)")}</text></g>}
           {aPin && after!.ip !== realBefore?.ip && <g>
             <circle cx={aPin.x} cy={aPin.y} r="1.9" fill="#3fb950" opacity=".35">
               <animate attributeName="r" values="1.4;2.6;1.4" dur="2s" repeatCount="indefinite"/>
@@ -147,9 +151,18 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
             : "Offline map (no tiles, no tile-server leak). ○ sample = cannot tunnel · ● real · gray = your real IP · green = exit"}</small>
         </div></>; })()}
       <div className="setting-row"><div><b>{t7(lang, "before")}</b>
-        <small>{realBefore ? `${realBefore.ip} · ${realBefore.city}, ${realBefore.region} ${realBefore.country} · ${realBefore.isp}` : "Not captured while disconnected yet — disconnect and check to save your real IP."}</small></div></div>
+        <small>{realBefore
+          ? <span onClickCapture={toggleRealReveal}><MaskedIp ip={realBefore.ip} lang={lang} detail={`${realBefore.city}, ${realBefore.region} ${realBefore.country} · ${realBefore.isp}`}/></span>
+          : "Not captured while disconnected yet — disconnect and check to save your real IP."}</small></div></div>
       <div className="setting-row"><div><b>{t7(lang, "after")}</b>
-        <small>{after ? `${after.ip} · ${after.city}, ${after.region} ${after.country} · ${after.isp} ${after.asn}` : "Not checked yet."}</small></div></div>
+        <small>{after
+          ? (exitIsRealIp({ connected, exitIp: after.ip, realIp: realBefore?.ip })
+            ? <MaskedIp ip={after.ip} lang={lang} detail={`${after.city}, ${after.region} ${after.country} · ${after.isp}`}/>
+            : <>{after.ip} · {after.city}, {after.region} {after.country} · {after.isp} {after.asn}{" "}
+              <button type="button" className="outline" style={{ width: "auto", marginTop: 0, padding: "2px 10px" }}
+                onClick={() => { void navigator.clipboard?.writeText(after.ip).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 2000); }).catch(() => {}); }}>
+                {copied ? (lang === "es" ? "Copiada" : "Copied") : (lang === "es" ? "Copiar IP de salida" : "Copy exit IP")}</button></>)
+          : "Not checked yet."}</small></div></div>
       <div className="module-foot"><ShieldCheck size={14}/> <b>{verdict.verdict.toUpperCase()}</b> — {verdict.detail}</div>
       <div className="module-foot"><MapPin size={14}/> {match.detail}</div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>

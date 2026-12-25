@@ -1,6 +1,7 @@
 import { splitSummary } from "../lib/round4";
 import { useEffect, useRef, useState } from "react";
 import { Activity, Download, Globe2, Plus, RefreshCw, ScrollText, Trash2, Upload } from "lucide-react";
+import { MaskedIp } from "./MaskedIp";
 import { appendLog, compareVersions, DDNS_PROVIDERS, ddnsUpdateUrl, exportSettings, makeLogEntry, parseImportedSettings, sanitizeSplitTunnel, sparklinePoints, statsSummary, validateDdnsHost, type LogEntry, type SplitTunnel, type StatSample } from "../lib/enhance";
 
 export const APP_VERSION = "0.2.4";
@@ -12,6 +13,7 @@ export function logEvent(level: LogEntry["level"], message: string) {
 export function StatsIpPanel() {
   const [samples, setSamples] = useState<StatSample[]>(() => load("wicked.statSamples", []));
   const [info, setInfo] = useState(""); const [busy, setBusy] = useState(false);
+  const [foundIp, setFoundIp] = useState<{ ip: string; place: string; ms: number } | null>(null);
   const probe = async () => {
     setBusy(true); const t0 = performance.now();
     try {
@@ -21,7 +23,7 @@ export function StatsIpPanel() {
       setSamples(next); localStorage.setItem("wicked.statSamples", JSON.stringify(next));
       let place = "";
       try { const g = await (await fetch("https://ipapi.co/json/")).json(); if (g.city) place = ` · ${g.city}, ${g.country_name || ""} · ${g.org || ""}`; } catch {}
-      setInfo(`Public IP ${j.ip}${place} · probe ${ms} ms. This is your real IP unless a tunnel is active.`);
+      setFoundIp({ ip: String(j.ip), place, ms }); setInfo("");
       logEvent("info", `IP check probe ${ms}ms`);
     } catch { setInfo("Check failed (offline?)."); logEvent("warn", "IP check failed"); }
     setBusy(false);
@@ -36,6 +38,7 @@ export function StatsIpPanel() {
       : <div className="empty">No samples yet — run a check.</div>}
     <p style={{fontSize:11}}>Samples {s.count} · min {s.min} ms · avg {s.avg} ms · max {s.max} ms · jitter {s.jitter} ms</p>
     <button className="outline" onClick={probe} disabled={busy}><Globe2 size={14}/> {busy ? "Checking…" : "Check my IP / location + record latency"}</button>
+    {foundIp && <div className="module-foot" role="status">Public IP <MaskedIp ip={foundIp.ip} detail={foundIp.place.replace(/^ · /, "")}/> · probe {foundIp.ms} ms. Hidden by default — this is your real IP unless a tunnel is active.</div>}
     {info && <div className="module-foot" role="status">{info}</div>}
   </section>;
 }
@@ -48,7 +51,7 @@ export function DdnsPanel() {
     const e = validateDdnsHost(host); if (e) { setMsg(e); return; }
     try { const j = await (await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host.trim())}&type=A`, { headers: { accept: "application/dns-json" } })).json();
       const a = j.Answer?.find((x: any) => x.type === 1)?.data;
-      setMsg(a ? `${host.trim()} currently points to ${a}. Compare with "What is my public IP?" in Home server.` : "No A record found yet — DDNS may still be updating.");
+      setMsg(a ? `${host.trim()} currently points to your public IP (hidden). Compare with "What is my public IP?" in Home server.` : "No A record found yet — DDNS may still be updating.");
     } catch { setMsg("DNS lookup failed (offline?)."); }
   };
   return <section className="module" aria-label="DDNS helper">

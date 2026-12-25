@@ -42,7 +42,7 @@ export function tunnelHealth(h: HealthInput): { verdict: HealthVerdict; lines: s
     return { verdict: "unknown", lines };
   }
   if (h.beforeIp === h.afterIp) {
-    lines.push(`Exit IP did NOT move (${h.afterIp}) — this tunnel is not hiding your IP right now. Do not rely on it.`);
+    lines.push(`Exit IP did NOT move — it still matches your real IP (hidden) — this tunnel is not hiding your IP right now. Do not rely on it.`);
     return { verdict: "not-protected", lines };
   }
   lines.push(`Exit IP moved${h.afterCountry ? ` to ${h.afterCountry}` : ""} — traffic is leaving through the tunnel exit.`);
