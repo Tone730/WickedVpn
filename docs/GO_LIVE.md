@@ -1,6 +1,6 @@
 # Go-live: what is real now vs what still gates selling
 
-Updated v0.8.5 (2026-12-24). The first real Wicked server IS live:
+Updated v0.8.6 (2026-12-24). The first real Wicked server IS live:
 IONOS VPS, WireGuard UDP 51820, backend + Caddy HTTPS, peer-sync every
 10s. CONNECT auto-provisions an anonymous account and tunnels to it —
 no config file, account number, or commands for the user.

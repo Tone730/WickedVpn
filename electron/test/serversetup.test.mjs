@@ -36,5 +36,5 @@ test("setup scripts exist and own-proxy really installs", () => {
 });
 test("panel mounted + version", () => {
   const app = readFileSync(new URL("../../src/app/App.tsx", import.meta.url), "utf8");
-  assert.ok(app.includes("ServerSetupPanel") && app.includes("v0.8.5"));
+  assert.ok(app.includes("ServerSetupPanel") && app.includes("v0.8.6"));
 });

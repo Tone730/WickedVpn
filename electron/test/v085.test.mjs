@@ -43,9 +43,9 @@ test("IP proof: before-IP only valid while disconnected, exit never labeled real
   assert.match(map, /ipHideVerdict\(realBefore, after, connected\)/);
 });
 
-test("version 0.8.5, ledger head records CONNECT WORKED + disconnect fix", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "0.8.5");
-  assert.match(read("src/lib/milestone.ts"), /RELEASE_LEDGER=\[\{v:"0\.8\.5",what:"CONNECT WORKED on John PC/);
+test("version 0.8.6, ledger keeps CONNECT WORKED + disconnect fix entry", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "0.8.6");
+  assert.match(read("src/lib/milestone.ts"), /\{v:"0\.8\.5",what:"CONNECT WORKED on John PC/);
 });
 
 test("speed honesty: HTTPS response median, warmup discarded, bigger test, peer records labeled", () => {

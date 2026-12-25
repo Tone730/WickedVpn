@@ -118,7 +118,7 @@ export function FreeConnectPanel({ lang, onGoSettings }: { lang: Lang; onGoSetti
   const saveBefore = async () => {
     setBusy("health"); setHealth("");
     try { const info = await lookupIp(); setBeforeIp(info);
-      setHealth(`Before IP saved: ${info.ip} (${info.city}, ${info.country}). Now connect a tunnel, then press check.`);
+      setHealth(`Before IP saved (hidden for privacy). Now connect a tunnel, then press check.`);
     } catch (e: any) { setHealth(e?.message || "Lookup failed."); }
     finally { setBusy(""); }
   };

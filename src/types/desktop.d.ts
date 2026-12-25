@@ -32,7 +32,7 @@ declare global {
       disconnect: () => Promise<ServiceResponse>;
       probe?: (host: string, port: number) => Promise<{ ok: boolean; ms?: number; error?: string }>;
       setTray?: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>;
-      setLaunchOnStartup?: (enabled: boolean) => Promise<{ ok: boolean; openAtLogin?: boolean; error?: string }>;
+      setLaunchOnStartup?: (enabled: boolean, startMinimized?: boolean) => Promise<{ ok: boolean; openAtLogin?: boolean; error?: string }>;
       setNotifications?: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>;
       notify?: (title: string, body: string) => Promise<{ ok: boolean; error?: string }>;
       connectWireGuard?: (config: string, enableKillSwitch?: boolean) => Promise<ServiceResponse>;

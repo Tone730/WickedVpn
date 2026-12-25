@@ -443,13 +443,18 @@ ipcMain.handle("wicked:set-tray", async (event, enabled) => {
     return { ok: true };
   } catch { tray = null; return { ok: false, error: "TRAY_UNAVAILABLE" }; }
 });
-ipcMain.handle("wicked:set-launch-on-startup", async (event, enabled) => {
+ipcMain.handle("wicked:set-launch-on-startup", async (event, enabled, startMinimized) => {
   assertTrustedFrame(event);
   if (typeof enabled !== "boolean") return { ok: false, error: "INVALID_VALUE" };
   try {
-    // OFF by default in the UI; only ever set from the explicit toggle.
-    app.setLoginItemSettings({ openAtLogin: enabled, openAsHidden: false });
-    return { ok: true, openAtLogin: app.getLoginItemSettings().openAtLogin };
+    // v0.8.6 Start with Windows: OFF by default, only from the explicit
+    // toggle. Explicit packaged exe path (never a dev electron binary);
+    // --hidden only when Start minimized is also ON. Turning OFF clears
+    // the login item so uninstall/upgrade never leaves a stale entry.
+    const args = enabled && startMinimized === true ? ["--hidden"] : [];
+    app.setLoginItemSettings({ openAtLogin: enabled, openAsHidden: false,
+      path: process.execPath, args });
+    return { ok: true, openAtLogin: app.getLoginItemSettings({ path: process.execPath, args }).openAtLogin };
   } catch { return { ok: false, error: "LOGIN_ITEM_FAILED" }; }
 });
 ipcMain.handle("wicked:set-notifications", async (event, enabled) => {
@@ -514,6 +519,9 @@ function createWindow() {
   });
 
   mainWindow = win;
+  // v0.8.6: launched by Windows with Start minimized ON (--hidden):
+  // open minimized to the taskbar, never invisible with no way back.
+  if (process.argv.includes("--hidden")) win.minimize();
   win.on("close", (event) => {
     // Tray ON (opt-in): close hides to tray instead of quitting, so the
     // tunnel UI is always one click away. Tray OFF: normal quit.

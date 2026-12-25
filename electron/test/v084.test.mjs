@@ -34,7 +34,7 @@ test("directory peers: fresh reported health not overwritten by record count", (
 });
 
 test("ledger keeps 0.8.4 IONOS entry, GO_LIVE names root cause", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "0.8.5");
+  assert.equal(JSON.parse(read("package.json")).version, "0.8.6");
   assert.match(read("src/lib/milestone.ts"), /\{v:"0\.8\.4",what:"Handshake root cause named: IONOS hardware firewall/);
   assert.match(read("docs/GO_LIVE.md"), /IONOS hardware firewall, which by default allows only TCP/);
 });

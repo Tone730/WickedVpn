@@ -5,6 +5,7 @@ import { DNS_PRESETS } from "../lib/enhance";
 import { makeManagedPeers, revokePeer, rotatePeer, setPeerCap, buildManagedConfigs, evaluateHealth, healthScore, type ManagedPeer } from "../lib/enhance2";
 import type { WgKeyPair } from "../lib/home-server";
 import QRCode from "qrcode";
+import { MaskedIp } from "./MaskedIp";
 import { buildZip, peerPackFiles } from "../lib/enhance3";
 
 function download(name: string, text: string) {
@@ -98,7 +99,7 @@ export default function HomeServerPanel() {
         <button className="outline" onClick={checkIp} disabled={ipBusy}><Globe2 size={14} /> {ipBusy ? "Checking…" : "What is my public IP?"}</button>
         <button className="primary-action" onClick={generate}><KeyRound size={15} /> Generate server + client configs</button>
       </div>
-      {myIp && <div className="module-foot"><Globe2 size={14} /> Your public IP: <b>{myIp}</b> — if your router's WAN IP is different, you are behind CGNAT and home hosting will not work.</div>}
+      {myIp && <div className="module-foot"><Globe2 size={14} /> Your public IP: {/^[0-9a-fA-F:.]+$/.test(myIp) ? <MaskedIp ip={myIp}/> : <b>{myIp}</b>} — if your router's WAN IP is different, you are behind CGNAT and home hosting will not work.</div>}
       {error && <div className="module-foot"><AlertTriangle size={14} /> {error}</div>}
       {confs && <>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>

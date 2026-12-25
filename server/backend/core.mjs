@@ -83,7 +83,7 @@ export const SAMPLE_DIRECTORY = [
   { id: "de-fra-dc", country: "Germany", city: "Frankfurt", kind: "datacenter", sample: true, host: null, port: null },
 ];
 export function health(store) {
-  return { ok: true, service: "wicked-vpn-backend", version: "0.8.5",
+  return { ok: true, service: "wicked-vpn-backend", version: "0.8.6",
     accounts: store.accounts.size, directorySample: !(store.servers??[]).some(x=>x.enabled&&x.host&&x.wgPublicKey),
     payments: "not-open", storage: store.persistent ? "file (DATA_FILE, survives restart)" : "in-memory (set DATA_FILE to persist)" };
 }
@@ -415,7 +415,7 @@ export function registerEnvServer(store, env = {}){
     categories:[],p2pAllowed:false,ownerOperated:true,streamingFor:[],enabled:true,sample:false,
     health:{at:Date.now(),up:true,loadPct:0,latencyMs:null,peers:(store.peers??[]).filter(x=>x.serverId===id).length}};
   const i=store.servers.findIndex(x=>x.id===id);
-  // v0.8.5: a fresh peer-sync health report (real wg0 peer count) must not
+  // v0.8.6: a fresh peer-sync health report (real wg0 peer count) must not
   // be overwritten every 60s by the backend peer-record count — directory
   // peers would claim applied peers that may never have reached wg0.
   if(i>=0 && store.servers[i].health?.reported && Date.now()-store.servers[i].health.at < 5*60*1000)
@@ -646,7 +646,7 @@ export function recordSecurityEvent(store, { kind, ip = "unknown", userId = null
   let alert = null, locked = false;
   if (ev.kind === "honeypot") alert = securityAlert(store, "honeypot", `ip:${ipHash} ${ev.detail}`, now);
   else if (ev.kind === "token-tamper") alert = securityAlert(store, "token-tamper", `ip:${ipHash} user:${ev.userId ?? "?"}`, now);
-  // v0.8.5: access-denied (expired trial / no plan) and rate-limit are
+  // v0.8.6: access-denied (expired trial / no plan) and rate-limit are
   // legitimate CONNECT retries, not attacks — locking the owner out for
   // retrying a broken connect punishes the wrong person. Alert only.
   const lockable = !["access-denied", "rate-limit"].includes(ev.kind);
@@ -1265,6 +1265,15 @@ export function requestConnection(store, number, deviceId, opts = {}){
     // Re-provision from same account+device replaces its old peer (new
     // keypair every CONNECT must not exhaust the /24 or strand routes).
     || store.peers.find(p => p.serverId === server.id && p.userId === uid && p.deviceHash === hashDeviceId(deviceId));
+  if (peer && peer.publicKey !== clientPublicKey){
+    // v0.8.6 multi-user: queue the replaced key for removal on wg0.
+    // Leaving it applied strands the tunnel IP on a dead key and lets
+    // stale peers pile up; the new key must own the /32 alone.
+    store.peerRemovals ??= [];
+    store.peerRemovals.push({ userId:uid, serverId:server.id, publicKey:peer.publicKey,
+      removedAt:now, reason:"key-rotated",
+      command:`wg set wg0 peer ${peer.publicKey} remove` });
+  }
   if (peer) peer.publicKey = clientPublicKey;
   if (!peer){
     const tunnelIp = allocateTunnelIp(store, server);
@@ -1322,7 +1331,7 @@ export const DATA_INVENTORY = [
 ];
 export function transparencyReport(store, now = Date.now()){
   pruneStore(store, now);
-  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.8.5",
+  return { ok:true, generatedAt:new Date(now).toISOString(), version:"0.8.6",
     claim:"No activity logs: no traffic, destinations, DNS queries, source IPs, or connection timestamps are collected. This is a design statement, not yet an independent audit.",
     audited:false, ramOnlyServers:"required for production servers (server/ram-only/check.sh); no production server exists yet",
     accounts:store.accounts.size, legalRequestsReceived:store.legalRequests?.length ?? 0,
