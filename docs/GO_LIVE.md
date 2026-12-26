@@ -1,6 +1,6 @@
 # Go-live: what is real now vs what still gates selling
 
-Updated v0.8.6 (2026-12-24). The first real Wicked server IS live:
+Updated v0.8.7 (2026-12-26). CONNECT proven on John's PC v0.8.3 after the IONOS UDP 51820 rule; server backend updated to v0.8.6 live 2026-12-26. v0.8.7 adds Advanced connection options (all OFF default): TCP 443 mode via wstunnel for UDP-blocked networks (needs the v0.8.7 server update — update-server.sh installs pinned wstunnel + Caddy /wg-tcp route; not live until run + PC-tested), ad-block DNS, LAN access, compatibility MTU 1280. Normal UDP CONNECT remains the proven default. The first real Wicked server IS live:
 IONOS VPS, WireGuard UDP 51820, backend + Caddy HTTPS, peer-sync every
 10s. CONNECT auto-provisions an anonymous account and tunnels to it —
 no config file, account number, or commands for the user.

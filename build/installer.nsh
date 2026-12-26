@@ -92,7 +92,7 @@
 !macroend
 
 !macro customUnInstall
-  ; v0.8.6: remove the Start-with-Windows login item (Electron writes
+  ; v0.8.7: remove the Start-with-Windows login item (Electron writes
   ; HKCU Run value named after the product) so uninstall leaves no
   ; stale entry pointing at deleted files. Current user context.
   SetShellVarContext current
