@@ -2,44 +2,46 @@ import { useState } from "react";
 import { loadConnectionOptions, type ConnectionOptions } from "../lib/connection-options";
 import type { Lang } from "../lib/enhance2";
 
-// v0.8.7: Advanced connection options. Every toggle OFF by default;
-// they only change the NEXT connect to the Wicked server and never
-// replace the main one-tap CONNECT.
+// v0.8.7: separate Advanced options, same glassy setting-row style as
+// the rest of the app. Every toggle OFF by default, one tap each, plain
+// words. Simple mode and the main CONNECT button are untouched — these
+// only change the next connect to the Wicked server.
 export function ConnectionOptionsPanel({ lang }: { lang: Lang }) {
   const [opts, setOpts] = useState<ConnectionOptions>(loadConnectionOptions);
   const es = lang === "es";
-  const set = (k: keyof ConnectionOptions) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const next = { ...opts, [k]: e.target.checked };
+  const toggle = (k: keyof ConnectionOptions) => () => {
+    const next = { ...opts, [k]: !opts[k] };
     setOpts(next);
     try { localStorage.setItem("wicked.connectionOptions", JSON.stringify(next)); } catch { /* session only */ }
   };
   const row = (k: keyof ConnectionOptions, title: string, body: string) => (
-    <label style={{ display: "block", padding: "8px 0" }}>
-      <input type="checkbox" checked={opts[k]} onChange={set(k)} /> <b>{title}</b>
-      <small style={{ display: "block", opacity: 0.8 }}>{body}</small>
-    </label>
+    <div className="setting-row" key={k}>
+      <div><b>{title}</b><small>{body}</small></div>
+      <button className={opts[k] ? "switch-control on" : "switch-control"}
+        onClick={toggle(k)} aria-pressed={opts[k]} aria-label={"Toggle " + title}><i /></button>
+    </div>
   );
   return <section className="module">
     <div className="module-title"><div>
       <h2>{es ? "Opciones de conexión" : "Connection options"}</h2>
-      <p>{es ? "Todo apagado por defecto. Se aplica en la próxima conexión a tu servidor Wicked."
-             : "All off by default. Applies on the next connect to your Wicked server."}</p>
+      <p>{es ? "Todo apagado por defecto. Tu CONNECT normal no cambia."
+             : "All off by default. Your normal CONNECT does not change."}</p>
     </div><span className="data-tag">ADVANCED</span></div>
     {row("tcpFallback",
-      es ? "Modo TCP 443 (redes que bloquean UDP)" : "TCP 443 mode (networks that block UDP)",
-      es ? "Para Wi-Fi de hotel/escuela/trabajo que bloquea el túnel normal. Más lento. Necesita la actualización del servidor v0.8.7."
-         : "For hotel/school/work Wi-Fi that blocks the normal tunnel. Slower. Needs the v0.8.7 server update.")}
+      es ? "Modo TCP 443" : "TCP 443 mode",
+      es ? "Para Wi-Fi que bloquea el túnel normal (hotel, escuela, trabajo). Más lento."
+         : "For Wi-Fi that blocks the normal tunnel (hotel, school, work). Slower.")}
     {row("adBlockDns",
-      es ? "Bloquear anuncios y rastreadores (DNS)" : "Block ads & trackers (DNS)",
-      es ? "Usa DNS que filtra anuncios dentro del túnel. Algunos sitios pueden verse distintos."
-         : "Uses ad-filtering DNS inside the tunnel. Some sites may look different.")}
+      es ? "Bloquear anuncios" : "Block ads",
+      es ? "Filtra anuncios y rastreadores mientras estás conectado."
+         : "Filters ads and trackers while you are connected.")}
     {row("allowLan",
-      es ? "Permitir red local (impresora/NAS)" : "Allow local network (printer/NAS)",
-      es ? "Tu red de casa sigue accesible mientras el resto va por el túnel."
-         : "Your home network stays reachable while everything else uses the tunnel.")}
+      es ? "Permitir red local" : "Allow local network",
+      es ? "Tu impresora y aparatos de casa siguen accesibles."
+         : "Your printer and home devices stay reachable.")}
     {row("compatMtu",
-      es ? "MTU de compatibilidad (1280)" : "Compatibility MTU (1280)",
-      es ? "Solo si las páginas cargan a medias en alguna red. Normalmente déjalo apagado."
-         : "Only if pages half-load on some network. Normally leave it off.")}
+      es ? "Compatibilidad de red" : "Network compatibility",
+      es ? "Solo si las páginas cargan a medias en alguna red."
+         : "Only if pages half-load on some network.")}
   </section>;
 }

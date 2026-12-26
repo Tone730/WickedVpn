@@ -10,11 +10,13 @@ test("options default OFF and sanitize strict-true only", () => {
   assert.match(lib, /tcpFallback: false, adBlockDns: false, allowLan: false, compatMtu: false/);
   assert.match(lib, /tcpFallback: r\.tcpFallback === true/);
   const panel = read("src/app/ConnectionOptionsPanel.tsx");
-  assert.match(panel, /TCP 443 mode \(networks that block UDP\)/);
-  assert.match(panel, /Block ads & trackers \(DNS\)/);
-  assert.match(panel, /Allow local network \(printer\/NAS\)/);
-  assert.match(panel, /Compatibility MTU \(1280\)/);
+  assert.match(panel, /TCP 443 mode/);
+  assert.match(panel, /Block ads/);
+  assert.match(panel, /Allow local network/);
+  assert.match(panel, /Network compatibility/);
   assert.match(panel, /All off by default/);
+  assert.match(panel, /switch-control/);
+  assert.match(panel, /setting-row/);
 });
 
 test("config rewrite: DNS/MTU/LAN/TCP endpoint, main path untouched when off", () => {
