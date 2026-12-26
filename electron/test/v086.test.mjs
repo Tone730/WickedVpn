@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const read = p => readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 
-// v0.8.6: John asked auto-connect when PC starts + hide real IP behind
+// v0.8.7: John asked auto-connect when PC starts + hide real IP behind
 // a click so photos/screenshots don't expose it. CONNECT proven v0.8.3,
 // DISCONNECT fix v0.8.5 — neither path may break.
 test("toggles OFF by default, plain separate labels", () => {
@@ -72,7 +72,7 @@ test("diagnostics never include real IP", () => {
   assert.match(lib, /export function redactIpsInText/);
 });
 
-test("safe extras: network-return reconnect opt-in, session timer, version 0.8.6", () => {
+test("safe extras: network-return reconnect opt-in, session timer, version 0.8.7", () => {
   const lib = read("src/lib/ip-privacy.ts");
   assert.match(lib, /export function networkReturnPlan/);
   assert.match(lib, /o\.reconnectEnabled === true && !o\.manualStop && o\.wasConnected/);
@@ -80,8 +80,8 @@ test("safe extras: network-return reconnect opt-in, session timer, version 0.8.6
   const app = read("src/app/App.tsx");
   assert.match(app, /window\.addEventListener\("online",onOnline\)/);
   assert.match(app, /Connected for/);
-  assert.equal(JSON.parse(read("package.json")).version, "0.8.6");
-  assert.match(read("src/lib/milestone.ts"), /RELEASE_LEDGER=\[\{v:"0\.8\.6",what:"Auto-connect \+ real-IP privacy/);
+  assert.equal(JSON.parse(read("package.json")).version, "0.8.7");
+  assert.match(read("src/lib/milestone.ts"), /RELEASE_LEDGER=\[\{v:"0\.8\.7",what:"Auto-connect \+ real-IP privacy/);
 });
 
 test("multi-user: two accounts get unique tunnel IPs, both peers kept, key rotation queues old key removal", async () => {
@@ -113,5 +113,5 @@ test("multi-user: two accounts get unique tunnel IPs, both peers kept, key rotat
   assert.match(sh, /skipping invalid keepPeers entry/);
   assert.match(sh, /pruned stale peer not in backend plan/);
   assert.match(sh, /if \(keepPeers\.length > 0\)/);
-  assert.match(read("src/app/App.tsx"), /Wicked VPN v0\.8\.6/);
+  assert.match(read("src/app/App.tsx"), /Wicked VPN v0\.8\.7/);
 });

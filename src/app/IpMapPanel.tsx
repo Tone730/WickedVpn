@@ -41,7 +41,7 @@ export function IpMapPanel({ lang, phase, locations, selected, onSelect, simpleA
     requestAnimationFrame(tick);
   }, []);
   const [provider, setProvider] = useState("all");
-  const [realRevealed, toggleRealReveal] = useReveal(); // v0.8.6 real IP/location hidden until click
+  const [realRevealed, toggleRealReveal] = useReveal(); // v0.8.7 real IP/location hidden until click
   const [copied, setCopied] = useState(false);
   const [pickedFree, setPickedFree] = useState<FreeLocation | null>(null); // 1 = whole world, offline landmass map (no tiles)
   const prevPhase = useRef(phase);

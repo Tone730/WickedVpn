@@ -413,7 +413,9 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger) : IDisposable
             logger.LogWarning("amneziawg install failed: {ExceptionType}", ex.GetType().Name);
             lock (_gate) _awgState = "faulted"; return "faulted";
         }
-        finally { try { File.Delete(confPath); } catch { } }
+        // v0.8.7: config stays while the tunnel service is installed —
+        // it reads the file at startup (same bug fixed for WireGuard in
+        // v0.8.0). Deleted on stop, after uninstall.
         lock (_gate) _awgState = "starting";
         return await AmneziaStatusAsync(cancellationToken);
     }
@@ -449,6 +451,14 @@ public sealed class ExternalLayers(ILogger<ExternalLayers> logger) : IDisposable
             catch (Exception ex) when (ex is not OperationCanceledException)
             { logger.LogWarning("amneziawg uninstall failed: {ExceptionType}", ex.GetType().Name); }
         }
+        try
+        {
+            var conf = Path.Combine(Environment.GetFolderPath(
+                Environment.SpecialFolder.CommonApplicationData),
+                "WickedVpn", "amneziawg", "WickedAWG.conf");
+            if (File.Exists(conf)) File.Delete(conf);
+        }
+        catch { /* retry next stop */ }
         lock (_gate) _awgState = "stopped";
         return "stopped";
     }

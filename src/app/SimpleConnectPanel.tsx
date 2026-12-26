@@ -4,6 +4,7 @@ import { tunnelHealth } from "../lib/health";
 import { IP_LOOKUP_ENDPOINTS, parseIpLookup, type IpInfo } from "../lib/ipmap";
 import type { Lang } from "../lib/enhance2";
 import { WICKED_BACKEND, validNewAccount, recoveryAction } from "../lib/round2";
+import { loadConnectionOptions } from "../lib/connection-options";
 
 // v0.7.0: main flow is ONE thing — CONNECT to the Wicked server,
 // automatic. No config/home/Tor choices here; extra connections are
@@ -100,7 +101,7 @@ export function SimpleConnectPanel({ lang, onConnected, onDisconnected, connecte
         if (!cr.ok || !v.ok) throw Object.assign(new Error("create"), { code: "BACKEND_UNREACHABLE" });
         acct = v.number;
       }
-      const r = await d().provisionConnect(acct, "", killOptIn === true);
+      const r = await d().provisionConnect(acct, "", killOptIn === true, loadConnectionOptions());
       if (r && r.success === false) throw Object.assign(new Error(r.errorCode || "failed"),
         { code: r.errorCode, plain: r.detail ? `${plainError(r.errorCode, lang)} (${r.detail})` : undefined });
       setAccountSaved(true);

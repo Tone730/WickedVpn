@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { maskIp, REVEAL_MS } from "../lib/ip-privacy";
 
-// v0.8.6: real IP / location hidden by default. Click to reveal,
+// v0.8.7: real IP / location hidden by default. Click to reveal,
 // click again to hide, auto re-hide after REVEAL_MS and on unmount
 // (navigation away). Screenshots of the app never expose the real IP.
 export function useReveal(): [boolean, () => void] {

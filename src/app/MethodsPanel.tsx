@@ -16,7 +16,7 @@ export function MethodsPanel({ lang }: { lang: Lang }) {
   const backend = (localStorage.getItem("wicked.backendUrl") || "").replace(/\/$/, "");
   const check = () => {
     if (method === "openvpn") { const r = parseOpenVpnConfig(conf);
-      setMsg(r.ok ? `Valid OpenVPN → ${r.remote}:${r.port}/${r.proto}${r.needsAuth ? " (needs username/password)" : ""}. Engine not bundled yet.` : "Invalid: " + r.error); }
+      setMsg(r.ok ? `Valid OpenVPN → ${r.remote}:${r.port}/${r.proto}${r.needsAuth ? " (needs username/password)" : ""}. Bundled engine connects in Advanced → Methods.` : "Invalid: " + r.error); }
     else if (method === "shadowsocks") { const r = parseShadowsocksUri(conf);
       setMsg(r.ok ? `Valid Shadowsocks → ${r.host}:${r.port} (${r.method}). Password not stored.` : "Invalid: " + r.error); }
     else setMsg(CONNECTION_METHODS.find(m => m.id === method)?.note || "");

@@ -45,7 +45,7 @@ export function TunnelPanel({ lang }: { lang: Lang }) {
     setBusy(true); setMsg("");
     try {
       const base = backend.replace(/\/$/, "");
-      if (!/^https?:\/\//.test(base)) throw new Error("Set the backend URL first (John deploys it; no fake server).");
+      if (!/^https:\/\//.test(base)) throw new Error("Set the backend URL first (John deploys it; no fake server).");
       if (!window.wickedDesktop?.connectWireGuard) throw new Error("Desktop service bridge unavailable — install the EXE.");
       const keys = await generateWgKeyPair(); // private key stays on this PC
       const res = await fetch(base + "/account/connect", {

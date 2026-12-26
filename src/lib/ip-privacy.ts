@@ -1,4 +1,4 @@
-// v0.8.6 real-IP privacy: the user's real (before) IP and its location
+// v0.8.7 real-IP privacy: the user's real (before) IP and its location
 // are hidden by default everywhere in the UI so screenshots/photos of
 // the app never expose them. Click to reveal, click again (or wait) to
 // re-hide. The exit IP (the Wicked server) may stay visible — hiding
@@ -37,7 +37,7 @@ export function redactIpsInText(text: string): string {
       m => (m.includes("::") || (m.match(/:/g) ?? []).length >= 4 ? "[ip-hidden]" : m));
 }
 
-/** Auto-connect on app start decision (v0.8.6): explicit toggle OFF by
+/** Auto-connect on app start decision (v0.8.7): explicit toggle OFF by
  *  default, once per launch, manual DISCONNECT suppresses it for the
  *  session, and it only ever uses the main Wicked server automatic
  *  path — which needs the saved account from one manual CONNECT.

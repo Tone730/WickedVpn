@@ -334,7 +334,7 @@ ipcMain.handle("wicked:simple-save", async (event, kind, config) => {
   return requestService({ command: "simple-save",
     layerConfig: JSON.stringify({ kind, config }) }, 15000);
 });
-ipcMain.handle("wicked:provision-connect", async (event, accountNumber, backendUrl, killSwitch) => {
+ipcMain.handle("wicked:provision-connect", async (event, accountNumber, backendUrl, killSwitch, options) => {
   assertTrustedFrame(event);
   const acct = typeof accountNumber === "string" ? accountNumber.replace(/\D/g, "") : "";
   if (acct && acct.length !== 16)
@@ -346,7 +346,9 @@ ipcMain.handle("wicked:provision-connect", async (event, accountNumber, backendU
       detail: "Backend must be HTTPS." };
   try {
     return await requestService({ command: "provision-connect",
-      layerConfig: JSON.stringify({ accountNumber: acct, backendUrl: url, killSwitch: killSwitch === true }) }, 250000);
+      layerConfig: JSON.stringify({ accountNumber: acct, backendUrl: url, killSwitch: killSwitch === true,
+        tcpFallback: options?.tcpFallback === true, adBlockDns: options?.adBlockDns === true,
+        allowLan: options?.allowLan === true, compatMtu: options?.compatMtu === true }) }, 250000);
   } catch (e) {
     return { success: false, command: "provision-connect",
       errorCode: String(e && e.message || "SERVICE_UNAVAILABLE"),
@@ -447,7 +449,7 @@ ipcMain.handle("wicked:set-launch-on-startup", async (event, enabled, startMinim
   assertTrustedFrame(event);
   if (typeof enabled !== "boolean") return { ok: false, error: "INVALID_VALUE" };
   try {
-    // v0.8.6 Start with Windows: OFF by default, only from the explicit
+    // v0.8.7 Start with Windows: OFF by default, only from the explicit
     // toggle. Explicit packaged exe path (never a dev electron binary);
     // --hidden only when Start minimized is also ON. Turning OFF clears
     // the login item so uninstall/upgrade never leaves a stale entry.
@@ -519,7 +521,7 @@ function createWindow() {
   });
 
   mainWindow = win;
-  // v0.8.6: launched by Windows with Start minimized ON (--hidden):
+  // v0.8.7: launched by Windows with Start minimized ON (--hidden):
   // open minimized to the taskbar, never invisible with no way back.
   if (process.argv.includes("--hidden")) win.minimize();
   win.on("close", (event) => {
