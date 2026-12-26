@@ -30,6 +30,7 @@ public sealed class WickedPipeServer(
     // v0.8.5: worst-case connect (stale uninstall+adapter+handshake+provision retry) exceeds 110s; cancelling mid-flight left UI failed while service connected behind it.
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(240);
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+    private readonly TcpFallbackTunnel _tcpFallback = new();
 
     private static JsonSerializerOptions CreateJsonOptions()
     {
@@ -366,13 +367,17 @@ public sealed class WickedPipeServer(
                     // v0.8.5: always disconnect, even if this process
                     // restarted and phase says Disconnected — the tunnel
                     // service persists and must not run invisibly.
-                    await wireGuardEngine.DisconnectAsync(cancellationToken);
+                    try { await wireGuardEngine.DisconnectAsync(cancellationToken); } catch { }
                     try { await engine.DisconnectAsync(cancellationToken); } catch { }
                     externalLayers.StopTor(); externalLayers.StopOpenVpn();
                     await externalLayers.StopAmneziaAsync(cancellationToken);
                     await externalLayers.WarpDisconnectAsync(cancellationToken);
                     foreach (var pk in new[] { "shadowsocks", "xray", "hysteria", "wstunnel", "chisel", "dnscrypt" })
                         externalLayers.StopProxy(pk);
+                    _tcpFallback.Stop();
+                    try { await externalLayers.NativeDisconnectAsync("ikev2", cancellationToken); } catch { }
+                    try { await externalLayers.NativeDisconnectAsync("sstp", cancellationToken); } catch { }
+                    try { SystemProxy.Disable(); } catch { }
                     response = new IpcResponse(true, "disconnect", wireGuardEngine.Status);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -676,6 +681,7 @@ public sealed class WickedPipeServer(
                 // only the public key leaves the PC. No manual config file.
                 try {
                     string? account = null; string? backendUrl = null; var provisionKillOptIn = false;
+                    var connOptions = ConnectionOptions.None;
                     if (!string.IsNullOrWhiteSpace(request.LayerConfig)) {
                         using var doc = JsonDocument.Parse(request.LayerConfig);
                         if (doc.RootElement.TryGetProperty("accountNumber", out var a))
@@ -684,6 +690,12 @@ public sealed class WickedPipeServer(
                             backendUrl = b.GetString();
                         if (doc.RootElement.TryGetProperty("killSwitch", out var k))
                             provisionKillOptIn = k.GetBoolean();
+                        bool Opt(string name) =>
+                            doc.RootElement.TryGetProperty(name, out var v) &&
+                            v.ValueKind == JsonValueKind.True;
+                        connOptions = new ConnectionOptions(
+                            Opt("tcpFallback"), Opt("adBlockDns"),
+                            Opt("allowLan"), Opt("compatMtu"));
                     }
                     var digits = new string((account ?? "").Where(char.IsDigit).ToArray());
                     var suppliedAccount = digits.Length == 16;
@@ -693,10 +705,36 @@ public sealed class WickedPipeServer(
                             "No Wicked account on this PC yet — tap CONNECT and one is created automatically.");
                     var config = await WickedProvisioner.ProvisionConfigAsync(
                         digits, backendUrl, cancellationToken);
+                    // v0.8.7 Advanced options (all OFF default): rewrite
+                    // DNS/MTU/AllowedIPs/Endpoint in-service. TCP mode
+                    // starts the wstunnel relay first; if it cannot start
+                    // the exact error surfaces and nothing connects.
+                    var originalConfig = config;
+                    if (connOptions.TcpFallback && provisionKillOptIn)
+                        throw new WickedProvisioner.ProvisionException("TCP_KILL_SWITCH_CONFLICT",
+                            "TCP 443 mode and the kill switch cannot run together yet — turn one off in Advanced/Security, then retry.");
+                    config = connOptions.Apply(config);
+                    WireGuardConfig.ParseAndValidate(config);
+                    if (connOptions.TcpFallback)
+                    {
+                        var host = new Uri(string.IsNullOrWhiteSpace(backendUrl)
+                            ? WickedProvisioner.DefaultBackendUrl : backendUrl).Host;
+                        var epMatch = System.Text.RegularExpressions.Regex.Match(originalConfig,
+                            @"^Endpoint\s*=\s*[0-9.]+:(\d+)",
+                            System.Text.RegularExpressions.RegexOptions.Multiline);
+                        _tcpFallback.Start(host,
+                            epMatch.Success ? int.Parse(epMatch.Groups[1].Value) : 51820);
+                    }
+                    else _tcpFallback.Stop();
+                    try { await externalLayers.NativeDisconnectAsync("ikev2", cancellationToken); } catch { }
+                    try { await externalLayers.NativeDisconnectAsync("sstp", cancellationToken); } catch { }
+                    try { SystemProxy.Disable(); } catch { }
                     // v0.8.5: vault only after the backend accepted it —
                     // a bad supplied number must not replace the good one.
                     if (suppliedAccount) SimpleTunnelVault.SaveAccount(digits);
-                    SimpleTunnelVault.Save("wireguard", config);
+                    // Vault the ORIGINAL config; options apply per-connect
+                    // so a later plain connect never dials the TCP relay.
+                    SimpleTunnelVault.Save("wireguard", originalConfig);
                     // Peer applies on the server's 10s sync; one handshake
                     // retry covers that window instead of failing John.
                     try {
@@ -713,9 +751,13 @@ public sealed class WickedPipeServer(
                     response = new IpcResponse(false, "provision-connect",
                         wireGuardEngine.Status, ex.Code, ex.Message);
                 } catch (WireGuardHandshakeException) {
+                    _tcpFallback.Stop();
+                    try { await externalLayers.NativeDisconnectAsync("ikev2", cancellationToken); } catch { }
+                    try { await externalLayers.NativeDisconnectAsync("sstp", cancellationToken); } catch { }
+                    try { SystemProxy.Disable(); } catch { }
                     response = new IpcResponse(false, "provision-connect",
                         wireGuardEngine.Status, "HANDSHAKE_TIMEOUT",
-                        "Server did not answer (handshake timeout, UDP 51820). Disconnect any other VPN (e.g. Mullvad), check internet, then retry. If it persists, the server cloud firewall likely blocks UDP 51820 (IONOS default: TCP 22/80/443/8443/8447 only — add an inbound UDP 51820 rule in the panel).");
+                        "Server did not answer (handshake timeout, UDP 51820). Disconnect any other VPN (e.g. Mullvad), check internet, then retry. If it persists, the server cloud firewall likely blocks UDP 51820 (IONOS default: TCP 22/80/443/8443/8447 only — add an inbound UDP 51820 rule in the panel). On a network that blocks UDP, turn on TCP 443 mode in Advanced (needs the v0.8.7 server update).");
                 } catch (Exception ex) {
                     // v0.7.6: exact reason, sanitized — never generic.
                     response = new IpcResponse(false, "provision-connect",
@@ -732,13 +774,17 @@ public sealed class WickedPipeServer(
                     // v0.8.5: always disconnect, even if this process
                     // restarted and phase says Disconnected — the tunnel
                     // service persists and must not run invisibly.
-                    await wireGuardEngine.DisconnectAsync(cancellationToken);
+                    try { await wireGuardEngine.DisconnectAsync(cancellationToken); } catch { }
                     try { await engine.DisconnectAsync(cancellationToken); } catch { }
                     externalLayers.StopTor(); externalLayers.StopOpenVpn();
                     await externalLayers.StopAmneziaAsync(cancellationToken);
                     await externalLayers.WarpDisconnectAsync(cancellationToken);
                     foreach (var pk in new[] { "shadowsocks", "xray", "hysteria", "wstunnel", "chisel", "dnscrypt" })
                         externalLayers.StopProxy(pk);
+                    _tcpFallback.Stop();
+                    try { await externalLayers.NativeDisconnectAsync("ikev2", cancellationToken); } catch { }
+                    try { await externalLayers.NativeDisconnectAsync("sstp", cancellationToken); } catch { }
+                    try { SystemProxy.Disable(); } catch { }
                     response = new IpcResponse(true, "simple-disconnect", engine.Status, null, "stopped");
                 } catch {
                     response = new IpcResponse(false, "simple-disconnect", engine.Status, "SIMPLE_DISCONNECT_FAILED");
