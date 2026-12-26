@@ -75,7 +75,7 @@ declare global {
       simpleSave?: (kind: string, config: string) => Promise<ServiceResponse>;
       simpleConnect?: (consent: boolean, killSwitch?: boolean) => Promise<ServiceResponse>;
       simpleForget?: () => Promise<ServiceResponse>;
-      provisionConnect?: (accountNumber: string, backendUrl: string, killSwitch?: boolean) => Promise<ServiceResponse>;
+      provisionConnect?: (accountNumber: string, backendUrl: string, killSwitch?: boolean, options?: Record<string, boolean>) => Promise<ServiceResponse>;
       accountStatus?: () => Promise<ServiceResponse>;
     };
   }
