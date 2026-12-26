@@ -26,7 +26,7 @@ const plan = JSON.parse(process.env.PLAN);
     const host = match ? Number(match[1]) : 0;
     return host >= 2 && host <= 254;
   };
-  // v0.8.6 multi-user: skip+log invalid entries instead of aborting the
+  // v0.8.7 multi-user: skip+log invalid entries instead of aborting the
   // whole sync — one bad peer record must never block every other user
   // (friend's handshake timed out while the owner already worked).
   const keepPeers = plan.keepPeers.filter(peer => {

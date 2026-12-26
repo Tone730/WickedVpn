@@ -92,15 +92,39 @@ UNIT
 if ! command -v caddy >/dev/null; then
   apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y caddy
 fi
-printf '%s {\n reverse_proxy 127.0.0.1:8080\n}\n' "$SSLIP_HOST" > /etc/caddy/Caddyfile
+# v0.8.7 TCP 443 fallback: wstunnel server (pinned, SHA-256 verified)
+# behind Caddy at /wg-tcp, restricted to WireGuard UDP only. Lets
+# clients on UDP-blocked networks tunnel over wss://host:443.
+WS_VER=11.1.0
+WS_SHA=512edf4e7bb64fc133522220123514868fae75b5bae4124b53e396787276aa23
+if [ ! -x /usr/local/bin/wstunnel ]; then
+  curl -fsSL -o /tmp/wstunnel.tar.gz \
+    "https://github.com/erebe/wstunnel/releases/download/v$WS_VER/wstunnel_${WS_VER}_linux_amd64.tar.gz"
+  echo "$WS_SHA  /tmp/wstunnel.tar.gz" | sha256sum -c -
+  tar -xzf /tmp/wstunnel.tar.gz -C /usr/local/bin wstunnel
+  chmod 755 /usr/local/bin/wstunnel
+fi
+cat > /etc/systemd/system/wicked-wstunnel.service <<UNIT
+[Unit]
+Description=Wicked WireGuard-over-TCP relay (wstunnel)
+After=network-online.target
+[Service]
+ExecStart=/usr/local/bin/wstunnel server ws://127.0.0.1:18080 --restrict-to 127.0.0.1:$(wg show wg0 listen-port) -P wg-tcp
+Restart=on-failure
+DynamicUser=yes
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target
+UNIT
+printf '%s {\n handle /wg-tcp/* {\n  reverse_proxy 127.0.0.1:18080\n }\n handle {\n  reverse_proxy 127.0.0.1:8080\n }\n}\n' "$SSLIP_HOST" > /etc/caddy/Caddyfile
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; then
   ufw allow 80/tcp comment 'Wicked HTTPS cert' || true
   ufw allow 443/tcp comment 'Wicked backend HTTPS' || true
   ufw allow "$(wg show wg0 listen-port)/udp" comment 'Wicked WireGuard' || true
 fi
 systemctl daemon-reload
-systemctl enable --now wicked-backend wicked-sync.timer caddy
-systemctl restart wicked-backend caddy
+systemctl enable --now wicked-backend wicked-sync.timer caddy wicked-wstunnel
+systemctl restart wicked-backend caddy wicked-wstunnel
 sleep 2
 curl -fsS --max-time 5 http://127.0.0.1:8080/health; echo
 # Owner account: create once, grant pro, save root-only.
