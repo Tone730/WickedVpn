@@ -50,8 +50,8 @@ test("v0.8.7 kill switch opt-in wired through every WireGuard connect", () => {
 test("v0.8.7 settings: account, saved tunnel forget, advanced toggle", () => {
   const app = read("src/app/App.tsx");
   assert.ok(app.includes("simpleForget") && app.includes("accountStatus"));
-  assert.equal(JSON.parse(read("package.json")).version, "0.8.7");
-  assert.ok(read("server/backend/core.mjs").includes('version: "0.8.7"'));
+  assert.equal(JSON.parse(read("package.json")).version, "0.8.8");
+  assert.ok(read("server/backend/core.mjs").includes('version: "0.8.8"'));
 });
 
 test("v0.8.7 round 2: peer reuse, kill status truth, tray, CSP, disconnect-all", () => {

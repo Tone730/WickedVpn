@@ -757,7 +757,9 @@ public sealed class WickedPipeServer(
                     try { SystemProxy.Disable(); } catch { }
                     response = new IpcResponse(false, "provision-connect",
                         wireGuardEngine.Status, "HANDSHAKE_TIMEOUT",
-                        "Server did not answer (handshake timeout, UDP 51820). Disconnect any other VPN (e.g. Mullvad), check internet, then retry. If it persists, the server cloud firewall likely blocks UDP 51820 (IONOS default: TCP 22/80/443/8443/8447 only — add an inbound UDP 51820 rule in the panel). On a network that blocks UDP, turn on TCP 443 mode in Advanced (needs the v0.8.7 server update).");
+                        connOptions.TcpFallback
+                            ? "TCP 443 mode: tunnel handshake timed out through the relay. Relay log: " + _tcpFallback.LogTail
+                            : "Server did not answer (handshake timeout, UDP 51820). Disconnect any other VPN (e.g. Mullvad), check internet, then retry. If it persists, the server cloud firewall likely blocks UDP 51820 (IONOS default: TCP 22/80/443/8443/8447 only — add an inbound UDP 51820 rule in the panel). On a network that blocks UDP, turn on TCP 443 mode in Advanced (needs the v0.8.7 server update).");
                 } catch (Exception ex) {
                     // v0.7.6: exact reason, sanitized — never generic.
                     response = new IpcResponse(false, "provision-connect",

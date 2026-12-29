@@ -27,7 +27,8 @@ test("config rewrite: DNS/MTU/LAN/TCP endpoint, main path untouched when off", (
   // LAN bypass excludes RFC1918: no 10/8, 172.16/12, 192.168/16 routes
   const lan = /LAN_BYPASS_ALLOWED_IPS =\s*\n?\s*"([^"]+)"/.exec(lib)[1];
   assert.ok(!lan.includes("10.0.0.0/8") && !lan.includes("192.168.0.0/16"));
-  assert.ok(lan.includes("::/0"), "IPv6 stays full-tunnel");
+  assert.ok(lan.includes("::/1") && lan.includes("8000::/1") && !lan.includes("::/0"),
+    "IPv6 full-tunnel via split routes, never ::/0 (WFP block-untunneled)");
   const cs = read("service/Wicked.Core/Engine/ConnectionOptions.cs");
   assert.ok(cs.includes("94.140.14.14, 94.140.15.15"));
   assert.ok(cs.includes("CompatMtuValue = 1280"));
@@ -57,4 +58,11 @@ test("server deploy: pinned wstunnel, restricted to WireGuard, Caddy /wg-tcp", (
   assert.match(sh, /--restrict-to 127\.0\.0\.1:/);
   assert.match(sh, /handle \/wg-tcp\/\*/);
   assert.match(sh, /wicked-wstunnel/);
+  // Regression: wstunnel 11.1.0 SERVER rejects -P (client-only flag) and
+  // crash-loops -> Caddy 502 on /wg-tcp. Server must use -r wg-tcp, and
+  // the deploy must prove the relay answers (plain GET 400) or fail loud.
+  assert.match(sh, /wstunnel server ws:\/\/127\.0\.0\.1:18080 .* -r wg-tcp/);
+  assert.doesNotMatch(sh, /wstunnel server [^\n]* -P /);
+  assert.match(sh, /127\.0\.0\.1:18080\/wg-tcp\//);
+  assert.match(sh, /journalctl -u wicked-wstunnel/);
 });

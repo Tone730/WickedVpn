@@ -95,6 +95,9 @@ fi
 # v0.8.7 TCP 443 fallback: wstunnel server (pinned, SHA-256 verified)
 # behind Caddy at /wg-tcp, restricted to WireGuard UDP only. Lets
 # clients on UDP-blocked networks tunnel over wss://host:443.
+# NOTE: server flag is -r (restrict upgrade path prefix); -P is the
+# CLIENT flag and wstunnel 11.1.0 server exits on it (crash-loop,
+# Caddy 502 on /wg-tcp). Client keeps -P wg-tcp.
 WS_VER=11.1.0
 WS_SHA=512edf4e7bb64fc133522220123514868fae75b5bae4124b53e396787276aa23
 if [ ! -x /usr/local/bin/wstunnel ]; then
@@ -109,7 +112,7 @@ cat > /etc/systemd/system/wicked-wstunnel.service <<UNIT
 Description=Wicked WireGuard-over-TCP relay (wstunnel)
 After=network-online.target
 [Service]
-ExecStart=/usr/local/bin/wstunnel server ws://127.0.0.1:18080 --restrict-to 127.0.0.1:$(wg show wg0 listen-port) -P wg-tcp
+ExecStart=/usr/local/bin/wstunnel server ws://127.0.0.1:18080 --restrict-to 127.0.0.1:$(wg show wg0 listen-port) -r wg-tcp
 Restart=on-failure
 DynamicUser=yes
 NoNewPrivileges=yes
@@ -127,6 +130,17 @@ systemctl enable --now wicked-backend wicked-sync.timer caddy wicked-wstunnel
 systemctl restart wicked-backend caddy wicked-wstunnel
 sleep 2
 curl -fsS --max-time 5 http://127.0.0.1:8080/health; echo
+# Prove wstunnel is actually up: a plain GET to its websocket endpoint
+# answers 400 "Invalid protocol request" when healthy. Connection
+# refused / anything else = service down (Caddy would 502 /wg-tcp).
+WS_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:18080/wg-tcp/ || echo 000)"
+if [ "$WS_CODE" = "400" ]; then
+  echo "TCP 443 relay verified: wstunnel answering on 127.0.0.1:18080 (plain GET 400, as expected)."
+else
+  echo "ERROR: wstunnel relay NOT answering (plain GET http://127.0.0.1:18080/wg-tcp/ -> $WS_CODE, expected 400)."
+  echo "TCP 443 mode will not work. Check: journalctl -u wicked-wstunnel -n 30 --no-pager"
+  exit 1
+fi
 # Owner account: create once, grant pro, save root-only.
 OWNER_FILE=/etc/wicked-vpn/owner-account.txt
 if [ ! -f "$OWNER_FILE" ]; then

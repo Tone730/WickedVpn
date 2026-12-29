@@ -15,7 +15,7 @@ test("v0.8.7 admin + mobile glass, mobile key warning + clear",()=>{
 });
 test("v0.8.7 launch checklist honest blockers",()=>{
  const d=read("docs/LAUNCH_CHECKLIST.md");
- assert.match(d,/audited v0\.8\.7/); assert.match(d,/First real server LIVE/);
+ assert.match(d,/audited v0\.8\.8/); assert.match(d,/First real server LIVE/);
  assert.match(d,/update-server\.sh/); assert.match(d,/Keep Mullvad|keep Mullvad|Benchmark passes vs Mullvad/);
  assert.match(d,/Lawyer review/); assert.match(d,/Code-signing/);
 });
@@ -24,7 +24,7 @@ test("v0.8.7 installer cleanup + version",()=>{
  assert.match(i,/ReadEnvStr \$1 PUBLIC/); assert.match(i,/\$1\\Desktop\\WickedVpn\.lnk/);
  assert.doesNotMatch(i,/\$PUBLIC\\/); // not an NSIS variable; makensis rejects it
  assert.match(i,/Never deletes user configs/);
- assert.equal(JSON.parse(read("package.json")).version,"0.8.7");
- assert.match(read("server/backend/core.mjs"),/version: "0\.8\.7"/);
- assert.match(read("src/app/App.tsx"),/v0\.8\.7/);
+ assert.equal(JSON.parse(read("package.json")).version,"0.8.8");
+ assert.match(read("server/backend/core.mjs"),/version: "0\.8\.8"/);
+ assert.match(read("src/app/App.tsx"),/v0\.8\.8/);
 });
