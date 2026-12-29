@@ -679,9 +679,9 @@ public sealed class WickedPipeServer(
                 // LayerConfig JSON {accountNumber?, backendUrl?}: account is
                 // vaulted DPAPI on first use; keypair is generated in-service;
                 // only the public key leaves the PC. No manual config file.
+                var connOptions = ConnectionOptions.None;
                 try {
                     string? account = null; string? backendUrl = null; var provisionKillOptIn = false;
-                    var connOptions = ConnectionOptions.None;
                     if (!string.IsNullOrWhiteSpace(request.LayerConfig)) {
                         using var doc = JsonDocument.Parse(request.LayerConfig);
                         if (doc.RootElement.TryGetProperty("accountNumber", out var a))
