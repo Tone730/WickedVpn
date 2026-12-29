@@ -66,5 +66,16 @@ contextBridge.exposeInMainWorld("wickedDesktop", Object.freeze({
   provisionConnect: (accountNumber, backendUrl, killSwitch, options) =>
     ipcRenderer.invoke("wicked:provision-connect", String(accountNumber ?? ""), String(backendUrl ?? ""), killSwitch === true,
       options && typeof options === "object" ? options : {}),
-  accountStatus: () => ipcRenderer.invoke("wicked:account-status")
+  accountStatus: () => ipcRenderer.invoke("wicked:account-status"),
+  // v0.8.9 auto-update: check on open (toggleable), download/install click-only.
+  updateStatus: () => ipcRenderer.invoke("wicked:update-status"),
+  updateCheck: () => ipcRenderer.invoke("wicked:update-check"),
+  updateDownload: () => ipcRenderer.invoke("wicked:update-download"),
+  updateInstall: () => ipcRenderer.invoke("wicked:update-install"),
+  updateSetAutoCheck: (enabled) => ipcRenderer.invoke("wicked:update-set-auto-check", enabled === true),
+  onUpdateStatus: (cb) => {
+    const listener = (_e, status) => { try { cb(status); } catch {} };
+    ipcRenderer.on("wicked:update-status-push", listener);
+    return () => ipcRenderer.removeListener("wicked:update-status-push", listener);
+  }
 }));
