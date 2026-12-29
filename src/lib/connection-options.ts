@@ -15,8 +15,13 @@ export const COMPAT_MTU = 1280;
 export const TCP_FALLBACK_LOCAL_PORT = 51821;
 export const TCP_FALLBACK_PREFIX = "wg-tcp";
 // 0.0.0.0/0 minus RFC1918 + link-local, so LAN traffic bypasses the tunnel.
+// IPv6 is split ::/1+8000::/1 (same coverage as ::/0): a literal ::/0
+// makes WireGuard for Windows enable block-untunneled-traffic WFP rules
+// that allow only the Endpoint IP out — in TCP mode the endpoint is
+// 127.0.0.1, so wstunnel's own TCP to the server got blocked and the
+// handshake timed out (John's PC, 2026-12-29). Split routes avoid it.
 export const LAN_BYPASS_ALLOWED_IPS =
-  "0.0.0.0/5, 8.0.0.0/7, 11.0.0.0/8, 12.0.0.0/6, 16.0.0.0/4, 32.0.0.0/3, 64.0.0.0/2, 128.0.0.0/3, 160.0.0.0/5, 168.0.0.0/8, 169.0.0.0/9, 169.128.0.0/10, 169.192.0.0/11, 169.224.0.0/12, 169.240.0.0/13, 169.248.0.0/14, 169.252.0.0/15, 169.255.0.0/16, 170.0.0.0/7, 172.0.0.0/12, 172.32.0.0/11, 172.64.0.0/10, 172.128.0.0/9, 173.0.0.0/8, 174.0.0.0/7, 176.0.0.0/4, 192.0.0.0/9, 192.128.0.0/11, 192.160.0.0/13, 192.169.0.0/16, 192.170.0.0/15, 192.172.0.0/14, 192.176.0.0/12, 192.192.0.0/10, 193.0.0.0/8, 194.0.0.0/7, 196.0.0.0/6, 200.0.0.0/5, 208.0.0.0/4, 224.0.0.0/3, ::/0";
+  "0.0.0.0/5, 8.0.0.0/7, 11.0.0.0/8, 12.0.0.0/6, 16.0.0.0/4, 32.0.0.0/3, 64.0.0.0/2, 128.0.0.0/3, 160.0.0.0/5, 168.0.0.0/8, 169.0.0.0/9, 169.128.0.0/10, 169.192.0.0/11, 169.224.0.0/12, 169.240.0.0/13, 169.248.0.0/14, 169.252.0.0/15, 169.255.0.0/16, 170.0.0.0/7, 172.0.0.0/12, 172.32.0.0/11, 172.64.0.0/10, 172.128.0.0/9, 173.0.0.0/8, 174.0.0.0/7, 176.0.0.0/4, 192.0.0.0/9, 192.128.0.0/11, 192.160.0.0/13, 192.169.0.0/16, 192.170.0.0/15, 192.172.0.0/14, 192.176.0.0/12, 192.192.0.0/10, 193.0.0.0/8, 194.0.0.0/7, 196.0.0.0/6, 200.0.0.0/5, 208.0.0.0/4, 224.0.0.0/3, ::/1, 8000::/1";
 export function sanitizeConnectionOptions(raw: unknown): ConnectionOptions {
   const r = (raw && typeof raw === "object") ? raw as Record<string, unknown> : {};
   return {
@@ -55,7 +60,7 @@ export function allowedIpsExcluding(ip: string, base?: string): string {
       else { out.push(lower); cur = upper; }
     }
   }
-  return [...out.map(([a, p]) => `${toIp(a)}/${p}`), "::/0"].join(", ");
+  return [...out.map(([a, p]) => `${toIp(a)}/${p}`), "::/1", "8000::/1"].join(", ");
 }
 export function applyConnectionOptions(config: string, o: ConnectionOptions): string {
   let out = config;
