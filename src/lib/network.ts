@@ -1,6 +1,7 @@
 // v0.3.2 network connection helpers: real wg dump parsing, reconnect
 // decision (toggle OFF by default), DNS/IPv6 config preparation, and the
 // kill-switch ungate gate tied to the proof harness.
+import { allowedIpsCoverage, allowedIpsFromConfig } from "./connection-options.ts";
 export type WgStats = { rxBytes: number; txBytes: number; lastHandshakeAt: number | null; endpoint: string | null; stale: boolean };
 export function parseWgDump(output: string, nowMs = Date.now()): WgStats {
   let rx = 0, tx = 0, hs = 0, endpoint: string | null = null;
@@ -36,7 +37,7 @@ export function prepareTunnelConfig(config: string, dns: string[]): { ok: boolea
   if (dns.some(d => !/^(\d{1,3}\.){3}\d{1,3}$/.test(d) && !/^[0-9a-fA-F:]+$/.test(d))) return { ok: false, config, added: [], error: "DNS must be IP literals" };
   let out = config; const added: string[] = [];
   if (dns.length && !/^\s*DNS\s*=/mi.test(out)) { out = out.replace(/(\[Interface\][^\[]*?)(?=\[Peer\]|$)/is, m => m.trimEnd() + `\nDNS = ${dns.join(", ")}\n`); added.push("dns"); }
-  if (!/::\/0/.test(out) && /AllowedIPs\s*=/i.test(out)) { out = out.replace(/(AllowedIPs\s*=\s*[^\n]*)/i, "$1, ::/0"); added.push("ipv6-default-route"); }
+  if (!allowedIpsCoverage(allowedIpsFromConfig(out)).ipv6Full && /AllowedIPs\s*=/i.test(out)) { out = out.replace(/(AllowedIPs\s*=\s*[^\n]*)/i, "$1, ::/0"); added.push("ipv6-default-route"); }
   if (!/PersistentKeepalive\s*=/i.test(out)) { out = out.replace(/(\[Peer\][^\[]*?)$/is, m => m.trimEnd() + "\nPersistentKeepalive = 25\n"); added.push("keepalive-25"); }
   return { ok: true, config: out, added };
 }

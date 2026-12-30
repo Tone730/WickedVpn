@@ -5,6 +5,7 @@
 // Third-party free configs are for John's OWN use; sellable=false always.
 import { parseWireGuardConfig } from "./vpn-core.ts";
 import { parseOpenVpnConfig, parseShadowsocksUri } from "./methods.ts";
+import { allowedIpsCoverage } from "./connection-options.ts";
 
 export type RouteKind = "own" | "free-vps" | "free-provider-import" | "public-relay"
   | "official-app-only" | "self-host-mesh" | "anonymity-network";
@@ -171,8 +172,8 @@ export function classifyImportedConfig(text: string, filename = ""): ImportResul
     const routeId = /proton/i.test(name + ep) ? "proton-free"
       : /windscribe/i.test(name + ep) ? "windscribe-free" : "home-server";
     const warnings: string[] = [];
-    if (wg.ok && !wg.summary!.fullTunnel) warnings.push("Not full-tunnel (AllowedIPs is not 0.0.0.0/0) — some traffic bypasses the VPN.");
-    if (wg.ok && wg.summary!.fullTunnel && !wg.summary!.allowedIPs.includes("::/0"))
+    if (wg.ok && !wg.summary!.fullTunnel) warnings.push("Not full-tunnel (AllowedIPs does not cover all IPv4) — some traffic bypasses the VPN.");
+    if (wg.ok && wg.summary!.fullTunnel && !allowedIpsCoverage(wg.summary!.allowedIPs).ipv6Full)
       warnings.push("IPv6 not in AllowedIPs — possible IPv6 leak; Wicked adds ::/0 on connect prep.");
     if (routeId !== "home-server") warnings.push("Third-party free config: your account only, never resell/share.");
     return { ...base, ok: wg.ok, kind: "wireguard", routeId,

@@ -21,7 +21,7 @@ test("v0.8.7 lockfile versions match resolved tarballs (sed-corruption guard)", 
   assert.equal(lock.packages["node_modules/pe-library"].version, "0.4.1");
 });
 test("version 0.8.7 distinguishable, lock root in sync", () => {
-  assert.equal(pkg.version, "0.8.9");
-  assert.equal(lock.version, "0.8.9");
-  assert.equal(lock.packages[""].version, "0.8.9");
+  assert.equal(pkg.version, "0.8.10");
+  assert.equal(lock.version, "0.8.10");
+  assert.equal(lock.packages[""].version, "0.8.10");
 });

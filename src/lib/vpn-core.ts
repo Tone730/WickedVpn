@@ -1,5 +1,6 @@
 // Pure client logic for Wicked VPN. No network, no storage, no fake claims:
 // sample locations are labeled sample, and nothing here creates a tunnel.
+import { allowedIpsCoverage } from "./connection-options.ts";
 export type LocationKind = "datacenter" | "residential" | "local" | "own-server";
 export type Protocol = "wireguard" | "openvpn" | "vpnhood";
 export interface VpnLocation {
@@ -86,7 +87,7 @@ export function parseWireGuardConfig(text: string): { ok:boolean; errors:string[
     mtu: kv["interface.mtu"]?Number(kv["interface.mtu"]):null,
     persistentKeepalive: kv["peer.persistentkeepalive"]?Number(kv["peer.persistentkeepalive"]):null,
     hasPresharedKey: WG_KEY.test(kv["peer.presharedkey"] ?? ""),
-    fullTunnel: allowedIPs.includes("0.0.0.0/0") } };
+    fullTunnel: allowedIpsCoverage(allowedIPs).fullTunnel } };
 }
 // --- Anonymous account number (Mullvad-style; local concept until backend exists) ---
 export function generateAccountId(rand: () => number = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2**32): string {

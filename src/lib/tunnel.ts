@@ -1,5 +1,6 @@
 // v0.3.5 real tunnel client logic: leak audit, MTU auto, handshake
 // watchdog, one-click assigned-server connect request shaping.
+import { allowedIpsCoverage, allowedIpsFromConfig } from "./connection-options.ts";
 export function mtuForPath(pathMtu = 1500, ipv6Outer = true): number {
   return Math.min(1420, Math.max(1280, (Number(pathMtu) || 1500) - (ipv6Outer ? 80 : 60)));
 }
@@ -7,8 +8,9 @@ export interface TunnelAudit { ok: boolean; issues: string[] }
 export function auditTunnelConfig(config: string): TunnelAudit {
   const c = String(config ?? ""); const issues: string[] = [];
   if (/^\s*(PreUp|PostUp|PreDown|PostDown|SaveConfig)\s*=/mi.test(c)) issues.push("script-hooks-present");
-  if (!/AllowedIPs\s*=[^\n]*0\.0\.0\.0\/0/i.test(c)) issues.push("ipv4-not-full-tunnel");
-  if (!/AllowedIPs\s*=[^\n]*::\/0/i.test(c)) issues.push("ipv6-not-full-tunnel-leak-risk");
+  const cov = allowedIpsCoverage(allowedIpsFromConfig(c));
+  if (!cov.fullTunnel) issues.push("ipv4-not-full-tunnel");
+  if (!cov.ipv6Full) issues.push("ipv6-not-full-tunnel-leak-risk");
   const dns = /^\s*DNS\s*=\s*([^\n]+)/mi.exec(c)?.[1]?.split(",").map(x => x.trim()) ?? [];
   if (!dns.length || dns.some(d => !/^(\d{1,3}\.){3}\d{1,3}$/.test(d) && !/^[0-9a-fA-F:]+$/.test(d))) issues.push("dns-missing-or-not-ip-literal");
   if (!/^\s*Endpoint\s*=\s*\S+:\d+/mi.test(c)) issues.push("endpoint-missing");

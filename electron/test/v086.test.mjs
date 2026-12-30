@@ -80,8 +80,8 @@ test("safe extras: network-return reconnect opt-in, session timer, version 0.8.7
   const app = read("src/app/App.tsx");
   assert.match(app, /window\.addEventListener\("online",onOnline\)/);
   assert.match(app, /Connected for/);
-  assert.equal(JSON.parse(read("package.json")).version, "0.8.9");
-  assert.match(read("src/lib/milestone.ts"), /RELEASE_LEDGER=\[\{v:"0\.8\.9"/);
+  assert.equal(JSON.parse(read("package.json")).version, "0.8.10");
+  assert.match(read("src/lib/milestone.ts"), /RELEASE_LEDGER=\[\{v:"0\.8\.10"/);
 });
 
 test("multi-user: two accounts get unique tunnel IPs, both peers kept, key rotation queues old key removal", async () => {
@@ -113,5 +113,5 @@ test("multi-user: two accounts get unique tunnel IPs, both peers kept, key rotat
   assert.match(sh, /skipping invalid keepPeers entry/);
   assert.match(sh, /pruned stale peer not in backend plan/);
   assert.match(sh, /if \(keepPeers\.length > 0\)/);
-  assert.match(read("src/app/App.tsx"), /Wicked VPN v0\.8\.9/);
+  assert.match(read("src/app/App.tsx"), /Wicked VPN v0\.8\.10/);
 });

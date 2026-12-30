@@ -31,7 +31,7 @@ test("relay: fail-loud startup, log tail surfaced, proxy env stripped", () => {
   assert.match(pipe, /_tcpFallback\.LogTail/);
 });
 
-test("version 0.8.9", () => {
-  assert.match(read("package.json"), /"version": "0\.8\.9"/);
-  assert.match(read("src/app/App.tsx"), /BETA v0\.8\.9/);
+test("version 0.8.10", () => {
+  assert.match(read("package.json"), /"version": "0\.8\.10"/);
+  assert.match(read("src/app/App.tsx"), /BETA v0\.8\.10/);
 });

@@ -44,7 +44,7 @@ test("IP proof: before-IP only valid while disconnected, exit never labeled real
 });
 
 test("version 0.8.7, ledger keeps CONNECT WORKED + disconnect fix entry", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "0.8.9");
+  assert.equal(JSON.parse(read("package.json")).version, "0.8.10");
   assert.match(read("src/lib/milestone.ts"), /\{v:"0\.8\.5",what:"CONNECT WORKED on John PC/);
 });
 

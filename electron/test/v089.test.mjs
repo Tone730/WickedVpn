@@ -32,9 +32,9 @@ const make = (mock, extra = {}) => createUpdater({
   autoUpdaterImpl: mock, isPackaged: true, currentVersion: "0.8.9", autoCheck: true, ...extra,
 });
 
-test("version 0.8.9 + publish feed + unsigned relaxation documented", () => {
+test("version 0.8.10 + publish feed + unsigned relaxation documented", () => {
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "0.8.9");
+  assert.equal(pkg.version, "0.8.10");
   assert.deepEqual(pkg.build.publish, { provider: "github", owner: "Tone730", repo: "WickedVpn" });
   assert.equal(pkg.build.win.verifyUpdateCodeSignature, false);
   assert.ok(pkg.dependencies["electron-updater"]);
