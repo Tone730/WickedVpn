@@ -2,7 +2,7 @@ import { splitSummary } from "../lib/round4";
 import { useEffect, useRef, useState } from "react";
 import { Activity, Download, Globe2, Plus, RefreshCw, ScrollText, Trash2, Upload } from "lucide-react";
 import { MaskedIp } from "./MaskedIp";
-import { appendLog, compareVersions, DDNS_PROVIDERS, ddnsUpdateUrl, exportSettings, makeLogEntry, parseImportedSettings, sanitizeSplitTunnel, sparklinePoints, statsSummary, validateDdnsHost, type LogEntry, type SplitTunnel, type StatSample } from "../lib/enhance";
+import { appendLog, DDNS_PROVIDERS, ddnsUpdateUrl, exportSettings, makeLogEntry, parseImportedSettings, sanitizeSplitTunnel, sparklinePoints, statsSummary, validateDdnsHost, type LogEntry, type SplitTunnel, type StatSample } from "../lib/enhance";
 
 export const APP_VERSION = "0.2.4";
 function load<T>(key: string, fallback: T): T { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } }
@@ -90,7 +90,7 @@ export function SplitTunnelPanel({ lang = "en" }: { lang?: string } = {}) {
   </section>;
 }
 
-export function SettingsToolsPanel({ autoUpdate, onToggleAutoUpdate }: { autoUpdate: boolean; onToggleAutoUpdate: () => void }) {
+export function SettingsToolsPanel() {
   const [msg, setMsg] = useState(""); const fileRef = useRef<HTMLInputElement>(null);
   const [logs, setLogs] = useState<LogEntry[]>(() => load("wicked.logs", []));
   const doExport = () => {
@@ -106,23 +106,11 @@ export function SettingsToolsPanel({ autoUpdate, onToggleAutoUpdate }: { autoUpd
     Object.entries(parsed).forEach(([k, v]) => localStorage.setItem(k, v));
     setMsg("Imported. Reloading…"); setTimeout(() => location.reload(), 600);
   };
-  const checkUpdate = async () => {
-    setMsg("Checking GitHub…");
-    try {
-      const j = await (await fetch("https://api.github.com/repos/Tone730/WickedVpn/releases/latest")).json();
-      if (!j.tag_name) { setMsg(`No published release yet. You are on ${APP_VERSION}.`); return; }
-      setMsg(compareVersions(j.tag_name, APP_VERSION) > 0 ? `Update available: ${j.tag_name} (you have ${APP_VERSION}).` : `Up to date (${APP_VERSION}).`);
-    } catch { setMsg("Update check failed (offline?)."); }
-  };
-  useEffect(() => { if (autoUpdate) void checkUpdate(); }, []); // only when user turned it ON
   return <section className="module" aria-label="Settings tools">
-    <div className="module-title"><div><h2>Backup, updates & logs</h2><p>Export/import preferences, optional update check, redacted local logs.</p></div></div>
-    <div className="setting-row"><div><b>Auto-update check</b><small>Off by default. When on, checks GitHub once at launch. Never installs by itself.</small></div>
-      <button className={autoUpdate ? "switch-control on" : "switch-control"} onClick={onToggleAutoUpdate} aria-label="Toggle auto-update check" aria-pressed={autoUpdate}><i/></button></div>
+    <div className="module-title"><div><h2>Backup & logs</h2><p>Export/import preferences and redacted local logs. Updates live in Settings.</p></div></div>
     <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:10}}>
       <button className="outline" style={{width:"auto"}} onClick={doExport}><Download size={14}/> Export settings</button>
       <button className="outline" style={{width:"auto"}} onClick={() => fileRef.current?.click()}><Upload size={14}/> Import settings</button>
-      <button className="outline" style={{width:"auto"}} onClick={checkUpdate}><RefreshCw size={14}/> Check for updates now</button>
       <input ref={fileRef} type="file" accept="application/json" hidden aria-label="Import settings file"
         onChange={e => e.target.files?.[0] && doImport(e.target.files[0])}/>
     </div>

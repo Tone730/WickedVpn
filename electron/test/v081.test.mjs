@@ -43,7 +43,7 @@ test("v0.8.7 installer uninstall removes tunnels + config", () => {
   assert.match(installer, /uninstalltunnelservice WickedHomeServer/);
   assert.match(installer, /SetShellVarContext all/);
 });
-test("version 0.8.7 distinguishable", () => { assert.equal(pkg.version, "0.8.8"); });
+test("version 0.8.7 distinguishable", () => { assert.equal(pkg.version, "0.8.9"); });
 test("v0.8.7 build66: RequestTimeout declaration terminates before comment", () => {
   const pipe = read("service/Wicked.Core/Ipc/WickedPipeServer.cs");
   assert.ok(pipe.includes("TimeSpan.FromSeconds(240);"));

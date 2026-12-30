@@ -17,6 +17,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { MAX_FRAME, encodeFrame, decodeFrame } = require("./service-protocol.cjs");
 const warpCore = require("./warp-core.cjs");
+const { createUpdater } = require("./updater.cjs");
 
 const PIPE_PATH = "\\\\.\\pipe\\WickedVpn.Control.v1";
 const isDev = !app.isPackaged;
@@ -551,4 +552,29 @@ if (!gotSingleInstanceLock) {
   });
 }
 app.on("child-process-gone", (_e, details) => crashLog("child-process-gone", details && details.reason));
+
+// v0.8.9 auto-update (like WickedKlipz): check the GitHub Release feed on
+// open, banner when newer exists, download/install ONLY on click. The
+// renderer syncs the Settings toggle (ON by default) before the first
+// delayed check fires. Install disconnects the tunnel first.
+const updater = createUpdater({
+  autoCheck: true,
+  beforeInstall: async () => { try { await requestService({ command: "disconnect" }, 6000); } catch {} },
+  onStatus: status => {
+    if (mainWindow && !mainWindow.isDestroyed())
+      mainWindow.webContents.send("wicked:update-status-push", status);
+  },
+});
+updater.start();
+for (const [channel, fn] of [
+  ["wicked:update-status", () => updater.status()],
+  ["wicked:update-check", () => updater.check()],
+  ["wicked:update-download", () => updater.download()],
+  ["wicked:update-install", async () => ({ ok: await updater.install() })],
+]) ipcMain.handle(channel, async event => { assertTrustedFrame(event); return fn(); });
+ipcMain.handle("wicked:update-set-auto-check", async (event, enabled) => {
+  assertTrustedFrame(event);
+  if (typeof enabled !== "boolean") return { ok: false, error: "INVALID_VALUE" };
+  return { ok: true, autoCheck: updater.setAutoCheck(enabled) };
+});
 app.on("window-all-closed", () => { if (process.platform !== "darwin" && !tray) app.quit(); });

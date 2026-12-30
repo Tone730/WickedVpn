@@ -43,7 +43,7 @@ test("simple connect wiring: button, sheet, IPC, vault, bundled scripts", () => 
   const vault = read("service/Wicked.Core/Engine/SimpleTunnelVault.cs");
   assert.ok(vault.includes("ProtectedData.Protect") && vault.includes("BuiltinAdministratorsSid"));
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "0.8.8");
+  assert.equal(pkg.version, "0.8.9");
   const res = JSON.stringify(pkg.build.extraResources);
   assert.ok(res.includes("Setup-WickedHomeServer.ps1") && res.includes("Setup-VpnHoodServer.ps1"),
     "home scripts bundled in installer");
@@ -70,7 +70,7 @@ test("v0.6.1 audit fixes: consent, allowlist, disconnect, UAC, save, IP, stale, 
   assert.ok(panel.includes("AbortSignal.timeout(4000)"), "IP lookup timeout");
   assert.ok(panel.includes("SERVICE_UNAVAILABLE"), "bridge failure shown plainly");
   assert.ok(panel.includes("setFailed(true)"), "retry offered on failure");
-  assert.equal(JSON.parse(read("package.json")).version, "0.8.8");
+  assert.equal(JSON.parse(read("package.json")).version, "0.8.9");
 });
 
 test("v0.6.1 CONNECT button clickable: glow overlay cannot swallow clicks", () => {
