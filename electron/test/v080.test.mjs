@@ -50,7 +50,7 @@ test("wintun.dll always refreshed beside wireguard.exe (engine + installer)", ()
 });
 
 test("version 0.8.7 distinguishable", () => {
-  assert.equal(pkg.version, "0.8.9");
-  assert.match(read("src/app/App.tsx"), /v0\.8\.9/);
-  assert.match(read("src/lib/milestone.ts"), /RELEASE_LEDGER=\[\{v:"0\.8\.9"/);
+  assert.equal(pkg.version, "0.8.10");
+  assert.match(read("src/app/App.tsx"), /v0\.8\.10/);
+  assert.match(read("src/lib/milestone.ts"), /RELEASE_LEDGER=\[\{v:"0\.8\.10"/);
 });

@@ -53,6 +53,6 @@ test("panel on Overview, glass click-through, EN/ES", () => {
   assert.match(panel, /Velocidad de red/);
 });
 test("version 0.8.7", () => {
-  assert.match(readFileSync("package.json", "utf8"), /"version": "0\.8\.9"/);
-  assert.match(readFileSync("src/lib/round2.ts", "utf8"), /APP_VERSION = "0\.8\.9"/);
+  assert.match(readFileSync("package.json", "utf8"), /"version": "0\.8\.10"/);
+  assert.match(readFileSync("src/lib/round2.ts", "utf8"), /APP_VERSION = "0\.8\.10"/);
 });

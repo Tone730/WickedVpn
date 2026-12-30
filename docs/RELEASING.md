@@ -44,5 +44,5 @@ that is a dry run — builds installer + `latest.yml`, publishes nothing.
    `latest.yml`) via electron-builder `--publish always`.
 4. Installed older versions see the banner on next open.
 
-First release should be v0.8.9 itself so the next version (v0.8.10+) is
+First release should be v0.8.10 itself so the next version (v0.8.11+) is
 the first real in-app update proof.

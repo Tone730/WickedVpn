@@ -3,6 +3,7 @@
 // chains are plans until real servers exist, kill-switch test mode never
 // claims enforcement while the engine gate is closed.
 import type { Lang } from "./enhance2";
+import { allowedIpsCoverage } from "./connection-options.ts";
 
 // --- Residential node earnings dashboard (honest estimate only) ---
 export const EARNINGS_NOTE = "Estimate only — no payout rate, customers, or payments exist yet. Real earnings are $0 until residential nodes serve paying users.";
@@ -98,7 +99,7 @@ export function parseWireGuardImport(text: string): ImportedConfig {
   if (!endpoint) return fail("Missing Endpoint.");
   const allowedIps = get("AllowedIPs") ?? "";
   return { ok: true, endpoint, allowedIps, dns: get("DNS"),
-    fullTunnel: allowedIps.includes("0.0.0.0/0") };
+    fullTunnel: allowedIpsCoverage(allowedIps).fullTunnel };
 }
 export const QR_IMPORT_NOTE = "Camera scan needs BarcodeDetector support; file import always works. Imported keys stay on this device — never share a config QR, it contains your private key.";
 

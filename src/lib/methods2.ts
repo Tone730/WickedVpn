@@ -3,6 +3,7 @@
 // method needs a real server config/account John owns and a handshake /
 // IP-pin check before anyone calls it connected. Nothing fakes success.
 import { parseOpenVpnConfig } from "./methods.ts";
+import { allowedIpsCoverage, allowedIpsFromConfig } from "./connection-options.ts";
 
 export interface MethodPin {
   id: string; name: string; version: string; license: string;
@@ -63,7 +64,7 @@ export function parseAmneziaWgConfig(text: string): AwgSummary {
     return fail("Jmin must be <= Jmax.");
   const hs = ["H1", "H2", "H3", "H4"].filter(k => params[k] !== undefined).map(k => params[k]);
   if (new Set(hs).size !== hs.length) return fail("H1-H4 must all differ (they replace WireGuard message types).");
-  const fullTunnel = /AllowedIPs\s*=[^\n]*0\.0\.0\.0\/0/.test(t);
+  const fullTunnel = allowedIpsCoverage(allowedIpsFromConfig(t)).fullTunnel;
   return { ok: true, endpoint: `${endpoint[1]}:${endpoint[2]}`, params, fullTunnel };
 }
 

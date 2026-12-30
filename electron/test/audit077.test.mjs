@@ -45,6 +45,6 @@ test("disconnect timeouts outlast tunnel uninstall", () => {
 
 test("no account-number text EN or ES, version 0.8.7", () => {
   assert.doesNotMatch(simple, /número de cuenta Wicked de 16 dígitos/);
-  assert.match(app, /v0\.8\.9/);
-  assert.equal(JSON.parse(read("package.json")).version, "0.8.9");
+  assert.match(app, /v0\.8\.10/);
+  assert.equal(JSON.parse(read("package.json")).version, "0.8.10");
 });
